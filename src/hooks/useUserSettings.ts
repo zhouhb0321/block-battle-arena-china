@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -89,7 +89,6 @@ export const useUserSettings = () => {
 
   // Fetch cloud settings with enhanced debugging
   const fetchCloudSettings = useCallback(async (uid: string) => {
-    console.log('fetchCloudSettings: 开始获取云端设置', { uid });
     setLoading(true);
     try {
       const { data, error } = await supabase
@@ -104,13 +103,6 @@ export const useUserSettings = () => {
       }
       
       if (data) {
-        console.log('fetchCloudSettings: 获取到云端设置数据', { 
-          controls: data.controls,
-          arr: data.arr,
-          das: data.das,
-          sdf: data.sdf
-        });
-        
         // Type-safe conversion from database to UserSettings
         const controlsData = data.controls as any;
         const cloudSettings: UserSettings = {
@@ -142,14 +134,8 @@ export const useUserSettings = () => {
           wallpaperChangeInterval: data.wallpaper_change_interval ?? 120,
         };
         
-        console.log('fetchCloudSettings: 设置转换完成', { 
-          cloudSettings: cloudSettings.controls,
-          originalControls: data.controls
-        });
-        
         setSettings(cloudSettings);
         window.localStorage.setItem('userSettings', JSON.stringify(cloudSettings));
-        console.log('fetchCloudSettings: 云端设置应用成功');
       } else {
         console.log('fetchCloudSettings: 未找到云端设置数据');
       }
@@ -160,23 +146,21 @@ export const useUserSettings = () => {
     }
   }, [setSettings]);
 
-  // Auto-fetch cloud settings after login with debug logging
+  // Auto-fetch cloud settings once per signed-in user. Depending on the whole
+  // user object (and on an unstable callback) re-ran this effect on every
+  // render, which produced an endless fetch loop.
+  const lastFetchedUserRef = useRef<string | null>(null);
+
   useEffect(() => {
-    console.log('useUserSettings: 用户状态变化检测', { 
-      hasUser: !!user, 
-      isGuest: user?.isGuest, 
-      userId: user?.id 
-    });
-    
-    if (user && !user.isGuest && user.id) {
-      console.log('useUserSettings: 开始加载云端设置', { userId: user.id });
-      fetchCloudSettings(user.id);
-    } else if (user?.isGuest) {
-      console.log('useUserSettings: 访客用户，使用本地设置');
-    } else {
-      console.log('useUserSettings: 无用户或用户ID，保持默认设置');
+    const uid = user && !user.isGuest ? user.id : null;
+    if (!uid) {
+      lastFetchedUserRef.current = null;
+      return;
     }
-  }, [user, fetchCloudSettings]);
+    if (lastFetchedUserRef.current === uid) return;
+    lastFetchedUserRef.current = uid;
+    fetchCloudSettings(uid);
+  }, [user?.id, user?.isGuest, fetchCloudSettings]);
 
   // Listen for external settings reload triggers
   useEffect(() => {

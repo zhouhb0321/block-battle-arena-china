@@ -86,8 +86,14 @@ function numberOr<T>(value: T | undefined | null, fallback: T): T {
   return typeof value === 'number' || typeof value === 'string' ? (value as T) : fallback;
 }
 
+/**
+ * Engine cell value for each piece, so rebuilt boards keep their colours and
+ * match what the recorder embedded.
+ */
+const PIECE_CELL_VALUE: Record<string, number> = { I: 1, O: 2, T: 3, S: 4, Z: 5, J: 6, L: 7 };
+
 /** Place a locked piece and clear completed lines, mirroring the engine. */
-function applyLock(board: number[][], lock: V4LockEvent): number[][] {
+export function applyLock(board: number[][], lock: V4LockEvent): number[][] {
   const next = cloneBoard(board);
   const shape = getPieceShape(lock.pieceType, lock.rotation);
   const x = lock.x;
@@ -98,19 +104,17 @@ function applyLock(board: number[][], lock: V4LockEvent): number[][] {
       const row = y + r;
       const col = x + c;
       if (row >= 0 && row < VISIBLE_ROWS && col >= 0 && col < BOARD_COLS) {
-        next[row][col] = 1;
+        next[row][col] = PIECE_CELL_VALUE[lock.pieceType] ?? 1;
       }
     }
   }
 
-  const cleared = next.filter((row) => row.every((cell) => cell !== 0)).length;
-  if (cleared > 0) {
-    for (let i = 0; i < cleared; i += 1) {
-      next.shift();
-      next.push(new Array(BOARD_COLS).fill(0));
-    }
+  // Rows above a cleared line fall down; the empty space appears at the top.
+  const kept = next.filter((row) => !row.every((cell) => cell !== 0));
+  while (kept.length < VISIBLE_ROWS) {
+    kept.unshift(new Array(BOARD_COLS).fill(0));
   }
-  return next;
+  return kept;
 }
 
 export function buildTimeline(replay: V4ReplayData): Timeline {

@@ -8,35 +8,37 @@ export interface TetrominoShape {
 }
 
 // I piece - Cyan
+// Offsets must match the engine's own rotation matrix (pieceGeneration.ts):
+// r0 row 0, r1 col 3, r2 row 3, r3 col 0. Anything else shifts the bar by a cell.
 export const I_SHAPE: TetrominoShape = {
   rotations: [
     // 0° - Horizontal
     [
-      [0, 0, 0, 0],
       [1, 1, 1, 1],
+      [0, 0, 0, 0],
       [0, 0, 0, 0],
       [0, 0, 0, 0]
     ],
     // 90° - Vertical
     [
-      [0, 0, 1, 0],
-      [0, 0, 1, 0],
-      [0, 0, 1, 0],
-      [0, 0, 1, 0]
+      [0, 0, 0, 1],
+      [0, 0, 0, 1],
+      [0, 0, 0, 1],
+      [0, 0, 0, 1]
     ],
     // 180° - Horizontal
     [
       [0, 0, 0, 0],
       [0, 0, 0, 0],
-      [1, 1, 1, 1],
-      [0, 0, 0, 0]
+      [0, 0, 0, 0],
+      [1, 1, 1, 1]
     ],
     // 270° - Vertical
     [
-      [0, 1, 0, 0],
-      [0, 1, 0, 0],
-      [0, 1, 0, 0],
-      [0, 1, 0, 0]
+      [1, 0, 0, 0],
+      [1, 0, 0, 0],
+      [1, 0, 0, 0],
+      [1, 0, 0, 0]
     ]
   ]
 };

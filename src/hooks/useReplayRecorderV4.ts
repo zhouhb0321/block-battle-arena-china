@@ -574,8 +574,18 @@ export function useReplayRecorderV4() {
         });
       }
 
-      // Convert binary to Base64 for reliable storage
-      const base64String = btoa(String.fromCharCode(...binaryData));
+      // Convert binary to Base64 for reliable storage. Chunked: spreading a large
+      // Uint8Array into String.fromCharCode overflows the call stack (endless or
+      // long games), which silently killed the save before.
+      let binaryString = '';
+      const CHUNK = 0x8000;
+      for (let i = 0; i < binaryData.length; i += CHUNK) {
+        binaryString += String.fromCharCode.apply(
+          null,
+          binaryData.subarray(i, i + CHUNK) as unknown as number[],
+        );
+      }
+      const base64String = btoa(binaryString);
       console.log('[RecorderV4] Base64 encoded, length:', base64String.length, 'starts with:', base64String.substring(0, 20));
       
       // Save to database using authenticated user ID with save category info
@@ -628,11 +638,12 @@ export function useReplayRecorderV4() {
       
       // Show appropriate toast based on save category
       const categoryLabels: Record<string, string> = {
-        'top500': `🏆 进入 Top 500 排行榜 #${saveEvaluation.rank || ''}`,
+        'top500': `🏆 进入 Top 500 排行榜${saveEvaluation.rank ? ` #${saveEvaluation.rank}` : ''}`,
         'personal_best': '🎯 个人最佳记录！',
         'ranked': '⚔️ 排位赛录像',
         'tournament': '🏅 赛事录像',
-        'admin': '📹 管理员指定保存'
+        'admin': '📹 管理员指定保存',
+        'recent': '📹 本局录像已保存'
       };
       
       toast.success('录像已保存', {

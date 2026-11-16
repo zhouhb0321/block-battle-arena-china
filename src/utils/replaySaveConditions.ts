@@ -8,7 +8,7 @@ import { supabase } from '@/integrations/supabase/client';
 export interface SaveEvaluationResult {
   shouldSave: boolean;
   reason: string;
-  category: 'top500' | 'personal_best' | 'ranked' | 'tournament' | 'admin' | 'none';
+  category: 'top500' | 'personal_best' | 'ranked' | 'tournament' | 'admin' | 'recent' | 'none';
   rank?: number;
 }
 
@@ -45,9 +45,10 @@ export async function evaluateReplaySaveConditions(
     return { shouldSave: false, reason: 'Zero score and zero lines - not saved', category: 'none' };
   }
 
-  // Skip casual single-player modes
-  if (gameMode === 'endless' || gameMode === 'zen' || gameMode === 'custom') {
-    return { shouldSave: false, reason: 'Casual single-player mode - not saved', category: 'none' };
+  // Skip only custom/test modes; endless and zen are real play and are kept
+  // so players can always review their last game.
+  if (gameMode === 'custom') {
+    return { shouldSave: false, reason: 'Custom mode - not saved', category: 'none' };
   }
 
   // Condition 5: Admin-designated save (check first - highest priority)
@@ -113,7 +114,17 @@ export async function evaluateReplaySaveConditions(
     return { shouldSave: true, reason: 'Personal best score', category: 'personal_best' };
   }
 
-  // For other modes, don't save unless it's a personal best
+  // Beta fallback: keep every finished game that had real play. Without this,
+  // ordinary runs (endless, zen, non-record sprint/ultra) produced no replay at
+  // all, so players could never review what they just did.
+  if (stats.duration >= 10_000 && stats.duration <= 30 * 60 * 1000) {
+    return {
+      shouldSave: true,
+      reason: 'Recent game kept for review (beta)',
+      category: 'recent',
+    };
+  }
+
   return { shouldSave: false, reason: 'Does not meet save criteria', category: 'none' };
 }
 
