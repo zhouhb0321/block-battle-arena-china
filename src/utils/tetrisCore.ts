@@ -60,8 +60,8 @@ export const isValidPosition = (
   for (let row = 0; row < shape.length; row++) {
     for (let col = 0; col < shape[row].length; col++) {
       if (shape[row][col] !== 0) {
-        let boardX = x + col;
-        let boardY = y + row;
+        const boardX = x + col;
+        const boardY = y + row;
 
         // 允许在顶部区域旋转(允许负Y),但仍检查水平边界和下方边界
         if (boardX < 0 || boardX >= width || boardY >= height) {
@@ -109,8 +109,8 @@ export const placePiece = (board: number[][], piece: GamePiece): number[][] => {
   for (let row = 0; row < shape.length; row++) {
     for (let col = 0; col < shape[row].length; col++) {
       if (shape[row][col] !== 0) {
-        let boardX = x + col;
-        let boardY = y + row;
+        const boardX = x + col;
+        const boardY = y + row;
 
         // 允许在隐藏区域放置,但检查边界(防止负索引写入)
         if (boardX >= 0 && boardX < BOARD_WIDTH && boardY >= 0 && boardY < BOARD_HEIGHT) {
@@ -166,6 +166,6 @@ export const calculateDropPosition = (board: number[][], piece: GamePiece): numb
 
 // 创建幽灵方块
 export const createGhostPiece = (board: number[][], piece: GamePiece): GamePiece => {
-  let dropY = calculateDropPosition(board, piece);
+  const dropY = calculateDropPosition(board, piece);
   return { ...piece, y: dropY };
 };

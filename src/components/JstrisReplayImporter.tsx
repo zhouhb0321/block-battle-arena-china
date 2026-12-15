@@ -112,7 +112,7 @@ export const JstrisReplayImporter: React.FC<JstrisReplayImporterProps> = ({ onIm
     } catch (error) {
       console.error('Jstris import error:', error);
       
-      let userMessage = '导入失败';
+      const userMessage = '导入失败';
       let description = '请检查 Jstris 回放链接是否正确';
       
       const errorMsg = error instanceof Error ? error.message : String(error);

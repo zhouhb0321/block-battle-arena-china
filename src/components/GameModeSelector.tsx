@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Clock, Target, Infinity } from 'lucide-react';
+import { Clock, Target, Infinity as InfinityIcon } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { GAME_MODES, type GameMode } from '@/utils/gameTypes';
 
@@ -34,7 +34,7 @@ const GameModeSelector: React.FC<GameModeSelectorProps> = ({ onModeSelect, onBac
   const getModeIcon = (mode: GameMode) => {
     if (mode.isTimeAttack) return <Clock className="w-5 h-5" />;
     if (mode.targetLines) return <Target className="w-5 h-5" />;
-    return <Infinity className="w-5 h-5" />;
+    return <InfinityIcon className="w-5 h-5" />;
   };
 
   return (
@@ -92,7 +92,7 @@ const GameModeSelector: React.FC<GameModeSelectorProps> = ({ onModeSelect, onBac
                 )}
                 {!mode.targetLines && !mode.timeLimit && (
                   <div className="flex items-center gap-2">
-                    <Infinity className="w-4 h-4 text-purple-500" />
+                    <InfinityIcon className="w-4 h-4 text-purple-500" />
                     <span>{t('mode.unlimited')}</span>
                   </div>
                 )}

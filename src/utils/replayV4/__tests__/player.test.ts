@@ -203,7 +203,7 @@ describe('V4 Replay Player Logic', () => {
       keyframe: V4KeyframeEvent,
       locks: V4LockEvent[]
     ): GameState => {
-      let state: GameState = {
+      const state: GameState = {
         board: keyframe.board.map(row => [...row]),
         score: keyframe.score,
         lines: keyframe.lines,

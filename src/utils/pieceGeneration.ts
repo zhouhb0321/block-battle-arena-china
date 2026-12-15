@@ -87,7 +87,7 @@ let randomGenerator = new SeededRandom(Date.now().toString());
 // 生成一个包含所有七种方块的随机序列（7-bag系统）
 export const generateSevenBag = (): TetrominoType[] => {
   const pieceTypes = Object.values(TETROMINO_TYPES);
-  let shuffledPieces = [...pieceTypes];
+  const shuffledPieces = [...pieceTypes];
 
   // Fisher-Yates shuffle算法，使用带种子的随机数生成器
   for (let i = shuffledPieces.length - 1; i > 0; i--) {

@@ -502,7 +502,9 @@ export type Database = {
           is_featured: boolean
           is_personal_best: boolean
           is_playable: boolean | null
+          is_public: boolean
           is_world_record: boolean
+          is_verified: boolean
           leaderboard_rank: number | null
           match_id: string | null
           opponent_id: string | null
@@ -510,7 +512,9 @@ export type Database = {
           pps: number
           save_category: string | null
           seed: string
+          share_token: string | null
           updated_at: string
+          verified_at: string | null
           user_id: string
           username: string | null
           version: string
@@ -535,7 +539,9 @@ export type Database = {
           is_featured?: boolean
           is_personal_best?: boolean
           is_playable?: boolean | null
+          is_public?: boolean
           is_world_record?: boolean
+          is_verified?: boolean
           leaderboard_rank?: number | null
           match_id?: string | null
           opponent_id?: string | null
@@ -543,7 +549,9 @@ export type Database = {
           pps?: number
           save_category?: string | null
           seed: string
+          share_token?: string | null
           updated_at?: string
+          verified_at?: string | null
           user_id: string
           username?: string | null
           version?: string
@@ -568,7 +576,9 @@ export type Database = {
           is_featured?: boolean
           is_personal_best?: boolean
           is_playable?: boolean | null
+          is_public?: boolean
           is_world_record?: boolean
+          is_verified?: boolean
           leaderboard_rank?: number | null
           match_id?: string | null
           opponent_id?: string | null
@@ -576,7 +586,9 @@ export type Database = {
           pps?: number
           save_category?: string | null
           seed?: string
+          share_token?: string | null
           updated_at?: string
+          verified_at?: string | null
           user_id?: string
           username?: string | null
           version?: string

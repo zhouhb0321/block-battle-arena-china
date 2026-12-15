@@ -59,7 +59,7 @@ export const generateGarbageLines = (attackLines: number, seed?: number): Garbag
   if (attackLines <= 0) return garbageLines;
   
   // 对于连续发送的垃圾行，洞口位置应该一致或有特定规律
-  let baseHolePosition = seed !== undefined 
+  const baseHolePosition = seed !== undefined 
     ? seed % 10 
     : Math.floor(Math.random() * 10);
   

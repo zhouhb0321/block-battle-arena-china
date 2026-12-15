@@ -142,7 +142,7 @@ export const useSettingsBinding = () => {
   // 应用所有推荐设置
   const applyAllRecommendations = useCallback(() => {
     const recommendedHints = hints.filter(hint => hint.isRecommended);
-    let newSettings = { ...tempSettings };
+    const newSettings = { ...tempSettings };
     
     recommendedHints.forEach(hint => {
       if (hint.recommended !== undefined) {

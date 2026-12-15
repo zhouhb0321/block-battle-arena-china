@@ -50,7 +50,7 @@ const UserManagementTable: React.FC<UserManagementTableProps> = ({ users }) => {
 
   // 过滤和排序用户数据
   const filteredAndSortedUsers = useMemo(() => {
-    let filtered = users.filter(user => {
+    const filtered = users.filter(user => {
       const matchesSearch = user.username.toLowerCase().includes(searchTerm.toLowerCase()) ||
                            user.email.toLowerCase().includes(searchTerm.toLowerCase());
       const matchesUserType = userTypeFilter === 'all' || user.user_type === userTypeFilter;

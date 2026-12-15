@@ -60,9 +60,10 @@ export const checkBadgeUnlock = (
     case 'friend_count':
       return (userStats.friend_count || 0) >= (threshold || 0);
     
-    case 'registration_year':
+    case 'registration_year': {
       const registrationYear = new Date(userStats.created_at).getFullYear();
       return registrationYear <= (threshold || 9999);
+    }
     
     default:
       return false;
