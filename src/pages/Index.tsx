@@ -13,6 +13,7 @@ import AuthModal from '@/components/AuthModal';
 import NavigationBar from '@/components/NavigationBar';
 import ReplaySystem from '@/components/ReplaySystem';
 import LeaderboardView from '@/components/LeaderboardView';
+import ProfilePage from '@/components/ProfilePage';
 
 import AdminPanel from '@/components/AdminPanel';
 import AdSpace from '@/components/AdSpace';
@@ -214,7 +215,12 @@ const Index = () => {
         return battleRoomId ? (
           <BattleRoomLobby 
             roomId={battleRoomId}
-            onStartGame={() => setCurrentView('battle-game')}
+            onStartGame={(room) => {
+              const isTeamRoom = Boolean(
+                room?.custom_settings?.team_mode || room?.team_mode || room?.mode === 'league'
+              );
+              setCurrentView(isTeamRoom ? 'team-battle' : 'battle-game');
+            }}
             onLeave={() => {
               setBattleRoomId(null);
               setCurrentView('multiplayer'); // 返回多人模式菜单
@@ -301,13 +307,10 @@ const Index = () => {
         return <LeaderboardView onBack={handleBackToMenu} />;
       case 'profile':
         return (
-          <div className="text-center p-8">
-            <h2 className="text-2xl font-bold mb-4">{t('nav.profile')}</h2>
-            <p>Profile page under development...</p>
-            <Button onClick={handleBackToMenu} className="mt-4">
-              {t('common.backToHome')}
-            </Button>
-          </div>
+          <ProfilePage
+            onBack={handleBackToMenu}
+            onOpenReplay={(replayId) => navigate(`/replay/${replayId}`)}
+          />
         );
       case 'home':
       default:
