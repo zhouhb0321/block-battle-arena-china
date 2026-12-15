@@ -106,11 +106,28 @@ export const useSpectatorMode = (roomId: string | null): UseSpectatorModeReturn 
       }
 
       // 如果是参与者，先从参与者中移除
+      const { data: existingParticipant } = await supabase
+        .from('battle_participants')
+        .select('id')
+        .eq('room_id', targetRoomId)
+        .eq('user_id', user.id)
+        .maybeSingle();
       await supabase
         .from('battle_participants')
         .delete()
         .eq('room_id', targetRoomId)
         .eq('user_id', user.id);
+      if (existingParticipant) {
+        const { data: roomRow } = await supabase
+          .from('battle_rooms')
+          .select('current_players')
+          .eq('id', targetRoomId)
+          .maybeSingle();
+        await supabase
+          .from('battle_rooms')
+          .update({ current_players: Math.max(0, (roomRow?.current_players || 1) - 1) })
+          .eq('id', targetRoomId);
+      }
 
       // 添加到观战者列表
       const { error } = await supabase
@@ -125,9 +142,13 @@ export const useSpectatorMode = (roomId: string | null): UseSpectatorModeReturn 
       if (error) throw error;
 
       // 更新房间观战人数
+      const { count: spectatorCount } = await supabase
+        .from('room_spectators')
+        .select('id', { count: 'exact', head: true })
+        .eq('room_id', targetRoomId);
       await supabase
         .from('battle_rooms')
-        .update({ spectator_count: (room.spectator_count || 0) + 1 })
+        .update({ spectator_count: spectatorCount || 1 })
         .eq('id', targetRoomId);
 
       setIsSpectating(true);
@@ -156,18 +177,14 @@ export const useSpectatorMode = (roomId: string | null): UseSpectatorModeReturn 
         .eq('user_id', user.id);
 
       // 更新房间观战人数
-      const { data: room } = await supabase
+      const { count: spectatorCount } = await supabase
+        .from('room_spectators')
+        .select('id', { count: 'exact', head: true })
+        .eq('room_id', targetRoomId);
+      await supabase
         .from('battle_rooms')
-        .select('spectator_count')
-        .eq('id', targetRoomId)
-        .single();
-
-      if (room) {
-        await supabase
-          .from('battle_rooms')
-          .update({ spectator_count: Math.max(0, (room.spectator_count || 1) - 1) })
-          .eq('id', targetRoomId);
-      }
+        .update({ spectator_count: spectatorCount || 0 })
+        .eq('id', targetRoomId);
 
       setIsSpectating(false);
     } catch (error) {

@@ -212,7 +212,7 @@ serve(async (req) => {
     const { action, botId, roomId, gameState } = await req.json();
 
     switch (action) {
-      case 'start':
+      case 'start': {
         if (!BOT_CONFIGS[botId]) {
           throw new Error(`Bot config not found: ${botId}`);
         }
@@ -231,8 +231,9 @@ serve(async (req) => {
             status: 200 
           }
         );
+      }
 
-      case 'stop':
+      case 'stop': {
         const botKey = `${botId}-${roomId}`;
         const existingBot = activeBots.get(botKey);
         if (existingBot) {
@@ -247,8 +248,9 @@ serve(async (req) => {
             status: 200 
           }
         );
+      }
 
-      case 'update':
+      case 'update': {
         const updateBot = activeBots.get(`${botId}-${roomId}`);
         if (updateBot) {
           updateBot.updateGameState(gameState);
@@ -261,6 +263,7 @@ serve(async (req) => {
             status: 200 
           }
         );
+      }
 
       default:
         throw new Error(`Unknown action: ${action}`);

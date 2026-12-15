@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useWindowFocus } from './useWindowFocus';
-import { useGameState } from './useGameState';
+import { useGameState, type GameStateSnapshot } from './useGameState';
 import { useAchievements } from './useAchievements';
 import { useReplayRecorderV4 } from './useReplayRecorderV4';
 import { useAuth } from '@/contexts/AuthContext';
@@ -24,6 +24,8 @@ import {
 } from '@/utils/tetrisLogic';
 import { calculateScore } from '@/utils/scoringSystem';
 import { calculateFinesse, updateFinesseStats } from '@/utils/finesseSystem';
+import { generateGarbageLines, addGarbageToBoard } from '@/utils/garbageSystem';
+import { recordSinglePlayerResult } from '@/utils/gameRecords';
 import type { FinesseStats } from '@/utils/finesseSystem';
 import type { 
   Board, 
@@ -45,6 +47,10 @@ interface UseGameLogicProps {
   replayClockControlled?: boolean;
   onAttack?: (attackData: any) => void;
   onIncomingGarbage?: (lines: number[]) => void;
+  /** Custom-room rules (multiplayer) */
+  startingLevel?: number;
+  allowHold?: boolean;
+  gravityLevel?: number;
 }
 
 export const useGameLogic = ({
@@ -58,7 +64,10 @@ export const useGameLogic = ({
   enableReplayGravity = false,
   replayClockControlled = false,
   onAttack,
-  onIncomingGarbage
+  onIncomingGarbage,
+  startingLevel = 1,
+  allowHold = true,
+  gravityLevel = 1
 }: UseGameLogicProps) => {
   const [board, setBoard] = useState<Board>(createEmptyBoard());
   const [currentPiece, setCurrentPiece] = useState<GamePiece | null>(null);
@@ -135,6 +144,15 @@ export const useGameLogic = ({
   const { isWindowFocused, setWasManuallyPaused } = useWindowFocus();
 
   const gameStartTime = useRef<number | null>(null);
+  // Set when a multiplayer round is started before the server says 'playing';
+  // the round clock only starts on the first resume.
+  const pausedAtStartRef = useRef(false);
+  // Custom-room gravity presets: 1 = standard, 10 = fast, higher levels
+  // increase the effective level used for the drop interval.
+  const effectiveGravityLevel = useCallback((currentLevel: number) => {
+    if (gravityLevel > 1) return Math.max(currentLevel, gravityLevel);
+    return currentLevel;
+  }, [gravityLevel]);
   const seedRef = useRef<string>('');
   const totalPieces = useRef<number>(0);
   const totalActions = useRef<number>(0);
@@ -203,8 +221,21 @@ export const useGameLogic = ({
           setIsNewRecord(true);
         }
       });
+      // Always persist the aggregate profile counters, even when the replay
+      // itself is not retained (endless mode or non-record runs).
+      if (user?.id && !user.isGuest && phase === 'gameOver') {
+        void recordSinglePlayerResult(user.id, {
+          gameMode: gameMode.id,
+          score,
+          lines,
+          level,
+          durationMs: Date.now() - gameStartTime.current,
+          pps: totalPieces.current / elapsed,
+          apm: (totalActions.current / elapsed) * 60,
+        });
+      }
     }
-  }, [gameOver, isRecording, isReplay, gameRecording, stopRecording, score, lines, level, gameMode.id]);
+  }, [gameOver, isRecording, isReplay, gameRecording, stopRecording, score, lines, level, gameMode.id, user, phase]);
 
   const clearLockDelayTimer = useCallback(() => {
     if (lockDelayTimer.current) {
@@ -337,6 +368,22 @@ export const useGameLogic = ({
 
   const handlePieceLock = useCallback((pieceToLock: GamePiece) => {
     if (!pieceToLock) return;
+
+    // Snapshot BEFORE the lock so undo can restore the exact pre-lock state.
+    if (isUndoRedoEnabled) {
+      gameStateManager.push({
+        board,
+        currentPiece: pieceToLock,
+        nextPieces,
+        holdPiece,
+        canHold,
+        score,
+        lines,
+        level,
+        comboCount,
+        isB2B,
+      });
+    }
 
     // 1. T-Spin Check using tracked last move
     const tSpinResult = checkTSpin(board, pieceToLock, lastMoveRef.current, lastWasKickedRef.current);
@@ -488,7 +535,7 @@ export const useGameLogic = ({
     // 6. Spawn next piece
     spawnNewPiece();
 
-  }, [board, isB2B, comboCount, lines, score, nextPieces, holdPiece, spawnNewPiece, showTSpin, showTetris, showCombo, showPerfectClear, isRecording, recordLock]);
+  }, [board, canHold, comboCount, gameStateManager, holdPiece, isB2B, isRecording, isUndoRedoEnabled, level, lines, nextPieces, recordLock, score, showCombo, showPerfectClear, showTSpin, showTetris, spawnNewPiece]);
 
   const lockPiece = useCallback(() => {
     if (!currentPiece) return;
@@ -694,7 +741,7 @@ export const useGameLogic = ({
   }, [currentPiece, board, gameOver, isPaused, resetLockDelay, isRecording, recordInput]);
 
   const holdCurrentPiece = useCallback(() => {
-    if (!canHold || gameOver || isPaused) return;
+    if (!allowHold || !canHold || gameOver || isPaused) return;
     const newHoldPiece = currentPiece;
     setCurrentPiece(holdPiece || createGamePiece(generateRandomPiece()));
     setHoldPiece(newHoldPiece);
@@ -708,16 +755,16 @@ export const useGameLogic = ({
     if (isRecording && currentPiece) {
       recordInput('hold', true, { x: currentPiece.x, y: currentPiece.y }, currentPiece.rotation);
     }
-  }, [canHold, gameOver, isPaused, currentPiece, holdPiece, createGamePiece, isRecording, recordInput]);
+  }, [allowHold, canHold, gameOver, isPaused, currentPiece, holdPiece, createGamePiece, isRecording, recordInput]);
 
-  const startGame = useCallback((overrideSeed?: string) => {
+  const startGame = useCallback((overrideSeed?: string, options?: { skipCountdown?: boolean; startPaused?: boolean }) => {
     // Clear any existing lock delay timer
     clearLockDelayTimer();
     
     setBoard(createEmptyBoard());
     setScore(0);
     setLines(0);
-    setLevel(1);
+    setLevel(startingLevel);
     setGameOver(false);
     setIsPaused(false);
     setGameInitialized(true);
@@ -728,11 +775,18 @@ export const useGameLogic = ({
     setIsNewRecord(false);
     setLockDelayResetCount(0);
     
-    // Skip countdown for replay mode
-    if (isReplay) {
+    // Skip countdown for replay mode or when the server drives the countdown
+    // (multiplayer).
+    if (isReplay || options?.skipCountdown) {
       setPhase('playing');
       setGameStarted(true);
       gameStartTime.current = Date.now();
+      if (options?.startPaused) {
+        setIsPaused(true);
+        pausedAtStartRef.current = true;
+      } else {
+        pausedAtStartRef.current = false;
+      }
     } else {
       setPhase('countdown');
     }
@@ -823,8 +877,8 @@ export const useGameLogic = ({
       }
     }
     
-    // Only start countdown timer if not in replay mode
-    if (!isReplay) {
+    // Only start countdown timer if not in replay mode and not server-driven
+    if (!isReplay && !options?.skipCountdown) {
       setTimeout(() => {
         setGameStarted(true);
         setPhase('playing');
@@ -832,13 +886,13 @@ export const useGameLogic = ({
       }, 3000); // 3-second countdown
     }
 
-  }, [createGamePiece, isReplay, gameMode.id, startRecording, replaySeed, clearLockDelayTimer, user]);
+  }, [createGamePiece, isReplay, gameMode.id, startRecording, replaySeed, clearLockDelayTimer, user, startingLevel]);
 
   // ✅ Virtual clock update for replay mode - drives gravity and lock delay
   const updateReplayTime = useCallback((deltaMs: number) => {
     if (!replayClockControlled || !gameStarted || gameOver || isPaused) return;
     
-    const dropInterval = Math.max(50, 1000 - (level - 1) * 50);
+    const dropInterval = Math.max(50, 1000 - (effectiveGravityLevel(level) - 1) * 50);
     
     // Update gravity accumulator
     let newGravityAccumulator = gravityAccumulatorMs + deltaMs;
@@ -883,13 +937,13 @@ export const useGameLogic = ({
         }
       }
     }
-  }, [replayClockControlled, gameStarted, gameOver, isPaused, level, gravityAccumulatorMs, lockDelayRemainingMs, handlePieceLock]);
+  }, [replayClockControlled, gameStarted, gameOver, isPaused, level, gravityAccumulatorMs, lockDelayRemainingMs, handlePieceLock, effectiveGravityLevel]);
 
   // Virtual clock tick for replay mode - synchronous processing with refs
   const tickReplay = useCallback((deltaMs: number) => {
     if (!replayClockControlled || !gameStarted || gameOver || isPaused) return;
     
-    const dropInterval = Math.max(50, 1000 - (level - 1) * 50);
+    const dropInterval = Math.max(50, 1000 - (effectiveGravityLevel(level) - 1) * 50);
     let remainingDelta = deltaMs;
     
     // Use refs for synchronous processing
@@ -944,7 +998,7 @@ export const useGameLogic = ({
     // Update state with final values
     setGravityAccumulatorMs(currentGravityAccumulator);
     setLockDelayRemainingMs(currentLockDelayRemaining);
-  }, [replayClockControlled, gameStarted, gameOver, isPaused, level, gravityAccumulatorMs, lockDelayRemainingMs, handlePieceLock]);
+  }, [replayClockControlled, gameStarted, gameOver, isPaused, level, gravityAccumulatorMs, lockDelayRemainingMs, handlePieceLock, effectiveGravityLevel]);
 
   // Force place method for replay position correction
   const forcePlace = useCallback((x: number, y: number, rotation: number) => {
@@ -975,7 +1029,7 @@ export const useGameLogic = ({
     if (replayClockControlled || (isReplay && !enableReplayGravity) || !gameStarted || gameOver || isPaused || phase !== 'playing') return;
 
     let animId: number;
-    const dropInterval = Math.max(50, 1000 - (level - 1) * 50);
+    const dropInterval = Math.max(50, 1000 - (effectiveGravityLevel(level) - 1) * 50);
     
     const gravityTick = (timestamp: number) => {
       if (!lastGravityTick.current) lastGravityTick.current = timestamp;
@@ -997,7 +1051,7 @@ export const useGameLogic = ({
     animId = requestAnimationFrame(gravityTick);
     
     return () => cancelAnimationFrame(animId);
-  }, [replayClockControlled, isReplay, enableReplayGravity, gameStarted, gameOver, isPaused, level, movePiece, phase]);
+  }, [replayClockControlled, isReplay, enableReplayGravity, gameStarted, gameOver, isPaused, level, movePiece, phase, effectiveGravityLevel]);
 
   // RAF-based precise timing with immediate 2min mode termination - disabled in replay clock controlled mode
   useEffect(() => {
@@ -1127,6 +1181,66 @@ export const useGameLogic = ({
     }
   }, [createGamePiece]);
 
+  // Undo/redo: restore a full snapshot (board, piece, queue, hold, score...).
+  const applySnapshot = useCallback((snapshot: GameStateSnapshot) => {
+    setBoard(snapshot.board);
+    boardRef.current = snapshot.board;
+    setCurrentPiece(snapshot.currentPiece);
+    currentPieceRef.current = snapshot.currentPiece;
+    setNextPieces(snapshot.nextPieces);
+    nextPiecesRef.current = snapshot.nextPieces;
+    setHoldPiece(snapshot.holdPiece);
+    holdPieceRef.current = snapshot.holdPiece;
+    setCanHold(snapshot.canHold);
+    setScore(snapshot.score);
+    setLines(snapshot.lines);
+    setLevel(snapshot.level);
+    setComboCount(snapshot.comboCount);
+    setIsB2B(snapshot.isB2B);
+    lastMoveRef.current = 'spawn';
+    lastWasKickedRef.current = false;
+    setLockDelayResetCount(0);
+  }, []);
+
+  const currentSnapshot = useCallback((): GameStateSnapshot => ({
+    board,
+    currentPiece,
+    nextPieces,
+    holdPiece,
+    canHold,
+    score,
+    lines,
+    level,
+    comboCount,
+    isB2B,
+  }), [board, canHold, comboCount, holdPiece, isB2B, level, lines, nextPieces, score, currentPiece]);
+
+  const undo = useCallback(() => {
+    if (!isUndoRedoEnabled || !gameStarted || gameOver || isPaused) return;
+    const restored = gameStateManager.undo(currentSnapshot());
+    if (restored) applySnapshot(restored);
+  }, [applySnapshot, currentSnapshot, gameOver, gameStarted, gameStateManager, isPaused, isUndoRedoEnabled]);
+
+  const redo = useCallback(() => {
+    if (!isUndoRedoEnabled || !gameStarted || gameOver || isPaused) return;
+    const restored = gameStateManager.redo(currentSnapshot());
+    if (restored) applySnapshot(restored);
+  }, [applySnapshot, currentSnapshot, gameOver, gameStarted, gameStateManager, isPaused, isUndoRedoEnabled]);
+
+  // Apply incoming garbage lines. Returns the number of lines actually added.
+  const applyGarbage = useCallback((lineCount: number, seed?: number): number => {
+    const count = Math.max(0, Math.floor(lineCount));
+    if (count === 0 || gameOver) return 0;
+    const garbage = generateGarbageLines(count, seed);
+    if (garbage.length === 0) return 0;
+    const { newBoard, linesAdded } = addGarbageToBoard(boardRef.current, garbage);
+    boardRef.current = newBoard;
+    setBoard(newBoard);
+    // If the current piece now overlaps the raised stack, it will be pulled up
+    // by normal collision resolution on the next move; no instant lock here.
+    return linesAdded;
+  }, [gameOver]);
+
   return {
     board,
     currentPiece,
@@ -1153,7 +1267,13 @@ export const useGameLogic = ({
     isB2B,
     startGame,
     pauseGame: () => setIsPaused(true),
-    resumeGame: () => setIsPaused(false),
+    resumeGame: () => {
+      if (pausedAtStartRef.current) {
+        pausedAtStartRef.current = false;
+        gameStartTime.current = Date.now();
+      }
+      setIsPaused(false);
+    },
     resetGame: startGame,
     movePiece,
     rotatePieceClockwise,
@@ -1171,6 +1291,11 @@ export const useGameLogic = ({
     tickReplay,
     forcePlace,
     forceSetGameState,
+    applyGarbage,
+    undo,
+    redo,
+    canUndo: gameStateManager.canUndo,
+    canRedo: gameStateManager.canRedo,
     updateReplayTime
   };
 };

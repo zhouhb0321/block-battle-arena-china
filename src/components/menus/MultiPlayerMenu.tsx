@@ -91,18 +91,26 @@ const MultiPlayerMenu: React.FC<MultiPlayerMenuProps> = ({ onSelectMode, onBack 
           time_limit: customConfig.time_limit,
           allow_hold: customConfig.allow_hold,
           starting_level: customConfig.starting_level,
-          preset: customConfig.preset
+          preset: customConfig.preset,
+          garbage_strategy: customConfig.garbage_strategy,
+          attack_multiplier: customConfig.attack_multiplier,
+          lock_delay_mode: customConfig.lock_delay_mode,
+          seed: customConfig.seed,
+          board_width: customConfig.board_width,
+          board_height: customConfig.board_height,
+          team_mode: customConfig.team_mode,
+          team_size: customConfig.team_size,
+          team_scoring: customConfig.team_scoring,
+          attack_strategy: customConfig.attack_strategy,
+          save_replay: customConfig.save_replay,
+          tournament_type: customConfig.tournament_type
         }
       } : undefined;
 
       const room = await createRoom(mode, settings);
       if (room) {
         toast.success(t('room.createSuccess') + room.room_code);
-        if (mode === 'league') {
-          onSelectMode('team-battle', { roomId: room.id, customConfig });
-        } else {
-          onSelectMode('battle-lobby', { roomId: room.id, customConfig });
-        }
+        onSelectMode('battle-lobby', { roomId: room.id, customConfig });
       }
     } catch (error) {
       debugLog.error('Create room failed', error);
@@ -139,6 +147,11 @@ const MultiPlayerMenu: React.FC<MultiPlayerMenuProps> = ({ onSelectMode, onBack 
 
     if (mode === 'one-vs-one') {
       await handleCreateRoom('versus');
+      return;
+    }
+
+    if (mode === 'battle-royal') {
+      await handleCreateRoom('battle_royale');
       return;
     }
 
@@ -282,6 +295,7 @@ const MultiPlayerMenu: React.FC<MultiPlayerMenuProps> = ({ onSelectMode, onBack 
       description: t('teamBattle.entryDesc'),
       icon: <Users className="w-8 h-8" />,
       disabled: false,
+      comingSoon: false,
       guestAllowed: false
     },
     {
@@ -305,8 +319,7 @@ const MultiPlayerMenu: React.FC<MultiPlayerMenuProps> = ({ onSelectMode, onBack 
       title: t('multiplayer.battleRoyale'),
       description: t('multiplayer.battleRoyaleDesc'),
       icon: <Zap className="w-8 h-8" />,
-      disabled: true,
-      comingSoon: true,
+      disabled: false,
       guestAllowed: false
     },
     {

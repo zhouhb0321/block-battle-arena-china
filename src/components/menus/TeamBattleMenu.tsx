@@ -69,7 +69,7 @@ const TeamBattleMenu: React.FC<TeamBattleMenuProps> = ({ onRoomJoin, onBack }) =
 
       const { data: room, error } = await supabase
         .from('battle_rooms')
-        .insert({ room_code: roomCode, mode: 'team_battle', team_mode: true, team_size: teamSize, max_players: maxPlayers, current_players: 0, created_by: user.id, status: 'waiting', settings: { garbageStrategy, teamSize } })
+        .insert({ room_code: roomCode, mode: 'league', team_mode: true, team_size: teamSize, max_players: maxPlayers, current_players: 0, created_by: user.id, status: 'waiting', settings: { garbageStrategy, teamSize } })
         .select()
         .single();
 

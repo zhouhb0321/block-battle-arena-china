@@ -73,16 +73,21 @@ export const useBattleRoom = () => {
       }
 
       // 创建房间
+      const teamMode = Boolean(settings?.customSettings?.team_mode);
+      const teamSize = Number(settings?.customSettings?.team_size) || 1;
+      const maxPlayers = teamMode ? teamSize * 2 : (mode === 'versus' ? 2 : 8);
       const { data: room, error: roomError } = await supabase
         .from('battle_rooms')
         .insert({
           room_code: roomCode,
           mode,
-          max_players: mode === 'versus' ? 2 : 8,
+          max_players: maxPlayers,
           created_by: user.id,
           room_password: settings?.password,
           allow_spectators: settings?.allowSpectators ?? true,
-          custom_settings: settings?.customSettings
+          custom_settings: settings?.customSettings,
+          team_mode: teamMode,
+          team_size: teamMode ? teamSize : 1
         })
         .select()
         .single();
@@ -190,7 +195,7 @@ export const useBattleRoom = () => {
       // 团队模式：自动分配队伍
       let assignedTeam: string | undefined;
       const customSettings = room.custom_settings as any;
-      if (customSettings?.team_mode) {
+      if (customSettings?.team_mode || (room as any).team_mode) {
         // 获取当前队伍人数
         const { data: currentParticipants } = await supabase
           .from('battle_participants')

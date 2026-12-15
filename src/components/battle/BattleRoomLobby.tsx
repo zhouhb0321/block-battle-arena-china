@@ -10,6 +10,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import ShareDialog from '@/components/ShareDialog';
 import SpectatorModeToggle from './SpectatorModeToggle';
 import { useSpectatorMode } from '@/hooks/useSpectatorMode';
+import { useBattleWebSocket } from '@/hooks/useBattleWebSocket';
 import { 
   Users, Crown, Check, X, Copy, MessageSquare, 
   Play, ArrowLeft, Eye, Settings, Send, Share2, RefreshCw
@@ -59,7 +60,7 @@ interface BattleRoom {
 
 interface BattleRoomLobbyProps {
   roomId: string;
-  onStartGame: () => void;
+  onStartGame: (room?: BattleRoom | null) => void;
   onLeave: () => void;
   onSpectate?: () => void;
 }
@@ -78,9 +79,7 @@ const BattleRoomLobby: React.FC<BattleRoomLobbyProps> = ({
   const [newMessage, setNewMessage] = useState('');
   const [isReady, setIsReady] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [countdown, setCountdown] = useState<number | null>(null);
   const [showShareDialog, setShowShareDialog] = useState(false);
-  const countdownTimerRef = useRef<NodeJS.Timeout | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   
   // 观战模式 Hook
@@ -90,6 +89,22 @@ const BattleRoomLobby: React.FC<BattleRoomLobbyProps> = ({
     toggleSpectatorMode,
     loading: spectatorLoading
   } = useSpectatorMode(roomId);
+
+  // The server is the single source of truth for when the round starts.
+  const { connect, disconnect, sendMessage: sendWsMessage, lastMessage, isConnected } = useBattleWebSocket();
+
+  useEffect(() => {
+    if (!user || user.isGuest) return;
+    void connect(roomId);
+    return () => { disconnect(); };
+  }, [roomId, user, connect, disconnect]);
+
+  useEffect(() => {
+    if (!lastMessage) return;
+    if (lastMessage.type === 'game_start' || (lastMessage.type === 'phase_change' && lastMessage.phase === 'countdown')) {
+      onStartGame(room);
+    }
+  }, [lastMessage, onStartGame, room]);
 
   // 加载房间信息
   useEffect(() => {
@@ -168,44 +183,6 @@ const BattleRoomLobby: React.FC<BattleRoomLobbyProps> = ({
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
-
-  // Check if all players are ready (score field: 1=ready, 0=not ready)
-  useEffect(() => {
-    if (!room || participants.length < 2) return;
-    
-    const allReady = participants.every(p => (p as any).score === 1);
-    const isHost = room.created_by === user?.id;
-    
-    if (allReady && isHost && participants.length >= 2) {
-      // Start countdown
-      setCountdown(3);
-      countdownTimerRef.current = setInterval(() => {
-        setCountdown(prev => {
-          if (prev === null || prev <= 1) {
-            if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
-            countdownTimerRef.current = null;
-            onStartGame();
-            return null;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-    } else {
-      // Cancel countdown if any player un-readies
-      if (countdownTimerRef.current) {
-        clearInterval(countdownTimerRef.current);
-        countdownTimerRef.current = null;
-        setCountdown(null);
-      }
-    }
-    
-    return () => {
-      if (countdownTimerRef.current) {
-        clearInterval(countdownTimerRef.current);
-        countdownTimerRef.current = null;
-      }
-    };
-  }, [participants, room, user?.id, onStartGame]);
 
   const loadRoomData = async () => {
     try {
@@ -451,16 +428,6 @@ const BattleRoomLobby: React.FC<BattleRoomLobbyProps> = ({
   return (
     <div className="max-w-4xl mx-auto p-4 space-y-4">
       {/* 倒计时覆盖层 */}
-      {countdown !== null && (
-        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
-          <div className="text-center">
-            <div className="text-8xl font-bold text-primary animate-pulse">
-              {countdown}
-            </div>
-            <p className="text-2xl text-white mt-4">{t('battle.game_starting')}</p>
-          </div>
-        </div>
-      )}
 
       {/* 房间头部 */}
       <Card>
@@ -620,7 +587,7 @@ const BattleRoomLobby: React.FC<BattleRoomLobbyProps> = ({
                 <Button 
                   variant="outline" 
                   onClick={handleSwitchTeam}
-                  disabled={countdown !== null}
+                  disabled={room.status !== 'waiting'}
                   className="gap-2"
                 >
                   <RefreshCw className="h-4 w-4" />
@@ -707,7 +674,6 @@ const BattleRoomLobby: React.FC<BattleRoomLobbyProps> = ({
                     }
                   }}
                   loading={spectatorLoading}
-                  disabled={countdown !== null}
                 />
               )}
               
@@ -718,7 +684,6 @@ const BattleRoomLobby: React.FC<BattleRoomLobbyProps> = ({
                     onClick={toggleReady}
                     variant={isReady ? 'outline' : 'default'}
                     className={isReady ? 'border-green-500 text-green-500' : ''}
-                    disabled={countdown !== null}
                   >
                     {isReady ? (
                       <>
@@ -735,8 +700,8 @@ const BattleRoomLobby: React.FC<BattleRoomLobbyProps> = ({
 
                   {isHost && (
                     <Button
-                      onClick={onStartGame}
-                      disabled={!allReady || participants.length < 2}
+                      onClick={() => sendWsMessage({ type: 'start_game' })}
+                      disabled={!allReady || participants.length < 2 || !isConnected}
                       className="bg-green-600 hover:bg-green-700"
                     >
                       <Play className="h-4 w-4 mr-2" />
