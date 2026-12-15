@@ -12,7 +12,7 @@ serve(async (req) => {
     const { season_id, user_id, won } = await req.json();
 
     // 获取当前排名数据
-    let { data: ranking, error: fetchError } = await supabase
+    const { data: ranking, error: fetchError } = await supabase
       .from('league_rankings')
       .select('*')
       .eq('season_id', season_id)
@@ -43,8 +43,8 @@ serve(async (req) => {
     const newGamesWon = ranking.games_won + (won ? 1 : 0);
     const newGamesLost = ranking.games_lost + (won ? 0 : 1);
     
-    let newWinStreak = won ? ranking.win_streak + 1 : 0;
-    let newBestStreak = Math.max(ranking.best_streak, newWinStreak);
+    const newWinStreak = won ? ranking.win_streak + 1 : 0;
+    const newBestStreak = Math.max(ranking.best_streak, newWinStreak);
 
     // 计算新的评分
     const K = 32; // ELO K-factor

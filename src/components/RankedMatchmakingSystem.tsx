@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -7,404 +7,272 @@ import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import RankingSystem, { getRankByPoints } from '@/components/RankingSystem';
-import UnifiedBattleLayout, { BattlePlayerState } from '@/components/game/UnifiedBattleLayout';
-import GameMusicManager from '@/components/GameMusicManager';
-import { useGameLogic } from '@/hooks/useGameLogic';
-import { useKeyboardControls } from '@/hooks/useKeyboardControls';
-import { useUserSettings } from '@/hooks/useUserSettings';
-import { useBattleWebSocket } from '@/hooks/useBattleWebSocket';
-import { calculateAttack, generateGarbageLines } from '@/utils/garbageSystem';
-import { Trophy, Users, Clock, Target, AlertTriangle, ArrowLeft, Crown } from 'lucide-react';
-import type { GameMode } from '@/utils/gameTypes';
+import { supabase, supabaseUrl } from '@/integrations/supabase/client';
+import RankedDuelGame from '@/components/RankedDuelGame';
+import { Trophy, Users, Clock, AlertTriangle, ArrowLeft, Crown } from 'lucide-react';
+import { toast } from 'sonner';
 
 interface RankedMatchmakingSystemProps {
   onStartMatch: () => void;
   onBack: () => void;
 }
 
-interface MatchState {
-  id: string;
+export interface RankedMatchInfo {
+  matchId: string;
+  roomId: string;
+  seed: string;
+  bestOf: number;
+  playerSlot: 1 | 2;
   opponentId: string;
   opponentUsername: string;
   opponentRating: number;
-  bestOf: number;
-  playerWins: number;
-  opponentWins: number;
-  currentGame: number;
-  status: 'playing' | 'finished';
+  yourRating: number;
+}
+
+interface QueueUpdate {
+  playersInQueue: number;
+  playersInGame: number;
+  estimatedWaitSeconds: number;
+  ratingRange?: number;
+}
+
+interface RecentMatch {
+  id: string;
+  status: string;
+  player1_wins: number;
+  player2_wins: number;
+  player1_id: string;
+  player2_id: string;
+  winner_id: string | null;
+  finished_at: string | null;
+  created_at: string;
+  player1_rating: number;
+  player2_rating: number;
+  opponent_name?: string;
 }
 
 const RankedMatchmakingSystem: React.FC<RankedMatchmakingSystemProps> = ({ onStartMatch, onBack }) => {
   const { t } = useLanguage();
   const { user } = useAuth();
-  const { settings } = useUserSettings();
   const [isSearching, setIsSearching] = useState(false);
   const [searchTime, setSearchTime] = useState(0);
-  const [playerRating] = useState(1250);
-  const [matchFound, setMatchFound] = useState(false);
-  const [matchState, setMatchState] = useState<MatchState | null>(null);
-  const [gameStarted, setGameStarted] = useState(false);
-  const [countdown, setCountdown] = useState(0);
-  const [incomingGarbage, setIncomingGarbage] = useState(0);
-  const [outgoingGarbage, setOutgoingGarbage] = useState(0);
-  const [matchWinner, setMatchWinner] = useState<'player' | 'opponent' | null>(null);
-  const [queueStats] = useState({
-    playersInQueue: 31,
-    playersInGame: 452
+  const [playerRating, setPlayerRating] = useState(1500);
+  const [playerTier, setPlayerTier] = useState('gold');
+  const [seasonId, setSeasonId] = useState<string | null>(null);
+  const [seasonStats, setSeasonStats] = useState({ played: 0, won: 0, lost: 0, peak: 1500 });
+  const [queueStats, setQueueStats] = useState<QueueUpdate>({
+    playersInQueue: 0,
+    playersInGame: 0,
+    estimatedWaitSeconds: 60,
   });
+  const [ratingRange, setRatingRange] = useState(100);
+  const [matchInfo, setMatchInfo] = useState<RankedMatchInfo | null>(null);
+  const [recentMatches, setRecentMatches] = useState<RecentMatch[]>([]);
+  const [socketConnected, setSocketConnected] = useState(false);
+  const [seriesResult, setSeriesResult] = useState<{ won: boolean; playerWins: number; opponentWins: number } | null>(null);
+  const socketRef = useRef<WebSocket | null>(null);
+  const pingRef = useRef<number | null>(null);
 
-  // WebSocket connection
-  const { sendMessage, isConnected, lastMessage, connect, connectionStatus } = useBattleWebSocket();
-
-  // Opponent's game state (received via WebSocket)
-  const [opponentState, setOpponentState] = useState({
-    board: Array(23).fill(null).map(() => Array(10).fill(0)),
-    score: 0,
-    lines: 0,
-    level: 1,
-    apm: 0,
-    pps: 0,
-    combo: 0,
-    b2b: 0,
-    alive: true,
-    garbageQueued: 0
-  });
-
-  // Game logic for ranked match
-  const gameLogic = useGameLogic({
-    gameMode: {
-      id: 'ranked',
-      name: 'Ranked Match',
-      displayName: 'Ranked Match',
-      description: 'Competitive 1v1',
-      isTimeAttack: false
-    } as GameMode,
-    onAttack: (attackData) => {
-      const attackLines = calculateAttack(
-        attackData.linesCleared,
-        attackData.isTSpin,
-        attackData.isB2B,
-        attackData.combo
-      );
-
-      if (attackLines > 0) {
-        setOutgoingGarbage(attackLines);
-        sendMessage({
-          type: 'attack',
-          data: { lines: attackLines }
-        });
-        setTimeout(() => setOutgoingGarbage(0), 500);
-      }
+  // Load the season + current rating/rank for this player.
+  const loadRank = useCallback(async () => {
+    if (!user || user.isGuest) return;
+    const { data: season } = await supabase
+      .from('league_seasons')
+      .select('id')
+      .eq('status', 'active')
+      .maybeSingle();
+    if (!season) {
+      // No active season: still show the default rating; a season is seeded by
+      // the league migrations on a fresh database.
+      return;
     }
-  });
+    setSeasonId(season.id);
+    const { data: ranking } = await supabase
+      .from('league_rankings')
+      .select('rating, elo_rating, rank_tier, games_played, games_won, games_lost, peak_rating')
+      .eq('season_id', season.id)
+      .eq('user_id', user.id)
+      .maybeSingle();
+    if (ranking) {
+      const rating = Number(ranking.rating ?? ranking.elo_rating ?? 1500);
+      setPlayerRating(rating);
+      setPlayerTier(ranking.rank_tier || 'gold');
+      setSeasonStats({
+        played: Number(ranking.games_played || 0),
+        won: Number(ranking.games_won || 0),
+        lost: Number(ranking.games_lost || 0),
+        peak: Number(ranking.peak_rating || rating),
+      });
+    }
+  }, [user]);
 
-  // Keyboard controls - only active during game
-  useKeyboardControls({
-    gameSettings: settings,
-    gameOver: gameLogic.gameOver,
-    paused: gameLogic.isPaused || !gameStarted,
-    onMoveLeft: () => gameLogic.movePiece(-1, 0),
-    onMoveRight: () => gameLogic.movePiece(1, 0),
-    onSoftDrop: () => gameLogic.movePiece(0, 1),
-    onHardDrop: gameLogic.hardDrop,
-    onRotateClockwise: gameLogic.rotatePieceClockwise,
-    onRotateCounterclockwise: gameLogic.rotatePieceCounterclockwise,
-    onRotate180: gameLogic.rotatePiece180,
-    onHold: gameLogic.holdCurrentPiece,
-    onPause: () => {},
-    onInstantSoftDrop: gameLogic.instantSoftDrop
-  });
+  const loadRecentMatches = useCallback(async () => {
+    if (!user || user.isGuest) return;
+    const { data: matches } = await supabase
+      .from('ranked_matches')
+      .select('id, status, player1_wins, player2_wins, player1_id, player2_id, winner_id, finished_at, created_at, player1_rating, player2_rating')
+      .or(`player1_id.eq.${user.id},player2_id.eq.${user.id}`)
+      .eq('status', 'finished')
+      .order('finished_at', { ascending: false })
+      .limit(10);
+    if (!matches) return;
+    const opponentIds = matches.map(m => m.player1_id === user.id ? m.player2_id : m.player1_id);
+    const { data: profiles } = await supabase
+      .from('user_profiles')
+      .select('id, username')
+      .in('id', opponentIds);
+    const nameMap = new Map((profiles || []).map(p => [p.id, p.username]));
+    setRecentMatches(matches.map(m => ({
+      ...m,
+      opponent_name: nameMap.get(m.player1_id === user.id ? m.player2_id : m.player1_id) || 'Player',
+    })));
+  }, [user]);
+
+  useEffect(() => {
+    void loadRank();
+    void loadRecentMatches();
+  }, [loadRank, loadRecentMatches]);
 
   // Search timer
   useEffect(() => {
-    let interval: NodeJS.Timeout;
-    if (isSearching) {
-      interval = setInterval(() => {
-        setSearchTime(prev => prev + 1);
-      }, 1000);
-    }
+    if (!isSearching) return;
+    const interval = setInterval(() => setSearchTime(prev => prev + 1), 1000);
     return () => clearInterval(interval);
   }, [isSearching]);
 
-  // Handle WebSocket messages
-  useEffect(() => {
-    if (!lastMessage) return;
-
-    const message = JSON.parse(lastMessage.data);
-    
-    switch (message.type) {
-      case 'match_found':
-        setMatchFound(true);
-        setMatchState({
-          id: message.matchId,
-          opponentId: message.opponentId,
-          opponentUsername: message.opponentUsername,
-          opponentRating: message.opponentRating,
-          bestOf: 5,
-          playerWins: 0,
-          opponentWins: 0,
-          currentGame: 1,
-          status: 'playing'
-        });
-        setCountdown(3);
-        break;
-
-      case 'game_start':
-        setGameStarted(true);
-        gameLogic.startGame();
-        break;
-
-      case 'opponent_state':
-        setOpponentState(message.data);
-        break;
-
-      case 'receive_attack':
-        setIncomingGarbage(prev => prev + message.data.lines);
-        setTimeout(() => setIncomingGarbage(0), 500);
-        break;
-
-      case 'game_result':
-        if (message.data.winner === user?.id) {
-          setMatchState(prev => prev ? { ...prev, playerWins: prev.playerWins + 1 } : null);
-        } else {
-          setMatchState(prev => prev ? { ...prev, opponentWins: prev.opponentWins + 1 } : null);
-        }
-        break;
-
-      case 'match_result':
-        setMatchWinner(message.data.winner === user?.id ? 'player' : 'opponent');
-        setGameStarted(false);
-        break;
+  const closeQueueSocket = useCallback(() => {
+    if (pingRef.current) { window.clearInterval(pingRef.current); pingRef.current = null; }
+    if (socketRef.current) {
+      try { socketRef.current.close(); } catch { /* ignore */ }
+      socketRef.current = null;
     }
-  }, [lastMessage, user?.id, gameLogic]);
+    setSocketConnected(false);
+  }, []);
 
-  // Countdown timer
-  useEffect(() => {
-    if (countdown > 0) {
-      const timer = setTimeout(() => {
-        setCountdown(countdown - 1);
-        if (countdown === 1) {
-          setGameStarted(true);
-          gameLogic.startGame();
-        }
-      }, 1000);
-      return () => clearTimeout(timer);
-    }
-  }, [countdown, gameLogic]);
+  useEffect(() => () => closeQueueSocket(), [closeQueueSocket]);
 
-  // Send game state updates
-  useEffect(() => {
-    if (!gameStarted || !isConnected) return;
-
-    sendMessage({
-      type: 'game_state',
-      data: {
-        board: gameLogic.board,
-        score: gameLogic.score,
-        lines: gameLogic.lines,
-        level: gameLogic.level,
-        apm: gameLogic.apm,
-        pps: gameLogic.pps,
-        combo: gameLogic.comboCount,
-        b2b: gameLogic.isB2B,
-        alive: !gameLogic.gameOver
-      }
-    });
-  }, [gameLogic.score, gameLogic.lines, gameStarted, isConnected, sendMessage]);
-
-  // Handle game over
-  useEffect(() => {
-    if (gameLogic.gameOver && gameStarted) {
-      sendMessage({
-        type: 'game_over',
-        data: {
-          finalScore: gameLogic.score,
-          finalLines: gameLogic.lines
-        }
-      });
-    }
-  }, [gameLogic.gameOver, gameStarted, sendMessage]);
-
-  const calculateEstimatedWaitTime = () => {
-    const baseWaitTime = Math.max(15, queueStats.playersInQueue * 2);
-    return Math.min(baseWaitTime, 120);
-  };
-
-  // 计算当前匹配分数范围 (随时间扩大)
-  const getCurrentRatingRange = useCallback(() => {
-    const initialRange = 100; // 初始 ±100 分
-    const expansionRate = 50; // 每10秒扩大50分
-    const maxRange = 500; // 最大 ±500 分
-    return Math.min(initialRange + Math.floor(searchTime / 10) * expansionRate, maxRange);
-  }, [searchTime]);
-
-  const handleStartSearch = () => {
-    if (!user || user.isGuest) {
+  const handleStartSearch = async () => {
+    if (!user || user.isGuest || isSearching) return;
+    if (!seasonId) {
+      toast.error(t('ranked.noSeason') || '当前没有可用的排位赛季');
       return;
     }
-    
     setIsSearching(true);
     setSearchTime(0);
-    
-    // Connect to matchmaking WebSocket with rating info
-    connect('ranked-queue');
-    
-    // Send matchmaking request with rating range
-    setTimeout(() => {
-      sendMessage({
-        type: 'join_queue',
-        data: {
-          userId: user.id,
-          rating: playerRating,
-          ratingRange: getCurrentRatingRange()
-        }
-      });
-    }, 500);
-    
-    // Demo mode: simulate finding a match
-    setTimeout(() => {
+    setSeriesResult(null);
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token) {
       setIsSearching(false);
-      setMatchFound(true);
-      const opponentRating = playerRating + Math.floor(Math.random() * 200) - 100;
-      setMatchState({
-        id: 'demo-match',
-        opponentId: 'opponent-123',
-        opponentUsername: 'Demo Bot',
-        opponentRating: opponentRating,
-        bestOf: 5,
-        playerWins: 0,
-        opponentWins: 0,
-        currentGame: 1,
-        status: 'playing'
-      });
-      setCountdown(3);
-    }, 5000);
+      toast.error(t('auth.sessionExpired') || '登录状态已过期，请重新登录');
+      return;
+    }
+
+    const wsBase = supabaseUrl.replace(/^http/, 'ws');
+    const socket = new WebSocket(`${wsBase}/functions/v1/ranked-matchmaking?access_token=${encodeURIComponent(token)}`);
+    socketRef.current = socket;
+
+    socket.onopen = () => {
+      setSocketConnected(true);
+      socket.send(JSON.stringify({ type: 'join_queue' }));
+      pingRef.current = window.setInterval(() => {
+        if (socket.readyState === WebSocket.OPEN) {
+          socket.send(JSON.stringify({ type: 'ping', pingId: `ping_${Date.now()}` }));
+        }
+      }, 3000);
+    };
+
+    socket.onmessage = (event) => {
+      try {
+        const message = JSON.parse(event.data);
+        switch (message.type) {
+          case 'queue_update':
+            setQueueStats({
+              playersInQueue: Number(message.playersInQueue || 0),
+              playersInGame: Number(message.playersInGame || 0),
+              estimatedWaitSeconds: Number(message.estimatedWaitSeconds || 60),
+            });
+            if (message.ratingRange) setRatingRange(Number(message.ratingRange));
+            break;
+          case 'match_found':
+            setIsSearching(false);
+            setMatchInfo({
+              matchId: message.matchId,
+              roomId: message.roomId,
+              seed: message.seed,
+              bestOf: Number(message.bestOf) || 5,
+              playerSlot: Number(message.playerSlot) === 2 ? 2 : 1,
+              opponentId: message.opponent?.id || '',
+              opponentUsername: message.opponent?.username || 'Opponent',
+              opponentRating: Number(message.opponent?.rating) || 1500,
+              yourRating: Number(message.you?.rating) || playerRating,
+            });
+            // The queue socket has done its job; the game view owns the room WS.
+            closeQueueSocket();
+            onStartMatch();
+            break;
+          case 'queue_error':
+            toast.error(message.message || '匹配失败，请重试');
+            setIsSearching(false);
+            closeQueueSocket();
+            break;
+          case 'error':
+            toast.error(message.message || '排位服务错误');
+            break;
+        }
+      } catch (err) {
+        console.error('Ranked queue message parse failed:', err);
+      }
+    };
+
+    socket.onclose = () => {
+      setSocketConnected(false);
+      setIsSearching(false);
+    };
+    socket.onerror = () => {
+      setSocketConnected(false);
+    };
   };
 
   const handleCancelSearch = () => {
+    if (socketRef.current?.readyState === WebSocket.OPEN) {
+      socketRef.current.send(JSON.stringify({ type: 'leave_queue' }));
+    }
+    closeQueueSocket();
     setIsSearching(false);
     setSearchTime(0);
-    // Notify server to leave queue
-    sendMessage({ type: 'leave_queue' });
   };
 
-  // Show match in progress
-  if (matchFound && matchState) {
-    const mainPlayerState: BattlePlayerState = {
-      id: user?.id || '',
-      username: user?.user_metadata?.username || 'Player',
-      rank: getRankByPoints(playerRating).tier,
-      board: gameLogic.board,
-      currentPiece: gameLogic.currentPiece,
-      ghostPiece: gameLogic.ghostPiece,
-      holdPiece: gameLogic.holdPiece,
-      nextPieces: gameLogic.nextPieces,
-      canHold: gameLogic.canHold,
-      score: gameLogic.score,
-      lines: gameLogic.lines,
-      level: gameLogic.level,
-      pps: gameLogic.pps,
-      apm: gameLogic.apm,
-      combo: gameLogic.comboCount,
-      b2b: gameLogic.isB2B ? 1 : 0,
-      attack: 0,
-      pieces: 0,
-      time: gameLogic.time,
-      alive: !gameLogic.gameOver,
-      garbageQueued: incomingGarbage
-    };
+  const handleMatchComplete = useCallback(async (result: { won: boolean; playerWins: number; opponentWins: number }) => {
+    setMatchInfo(null);
+    setSeriesResult(result);
+    await loadRank();
+    await loadRecentMatches();
+  }, [loadRank, loadRecentMatches]);
 
-    const opponentPlayerState: BattlePlayerState = {
-      id: matchState.opponentId,
-      username: matchState.opponentUsername,
-      rank: getRankByPoints(matchState.opponentRating).tier,
-      board: opponentState.board,
-      currentPiece: null,
-      ghostPiece: null,
-      holdPiece: null,
-      nextPieces: [],
-      canHold: true,
-      score: opponentState.score,
-      lines: opponentState.lines,
-      level: opponentState.level,
-      pps: opponentState.pps,
-      apm: opponentState.apm,
-      combo: opponentState.combo,
-      b2b: opponentState.b2b,
-      attack: 0,
-      pieces: 0,
-      time: 0,
-      alive: opponentState.alive,
-      garbageQueued: opponentState.garbageQueued
-    };
+  const currentRank = getRankByPoints(playerRating);
+  const winRate = seasonStats.played > 0
+    ? Math.round((seasonStats.won / seasonStats.played) * 100)
+    : null;
 
-    // Show countdown
-    if (countdown > 0) {
-      return (
-        <div className="min-h-screen bg-gradient-to-br from-background to-primary/5 flex items-center justify-center">
-          <Card className="p-12 text-center">
-            <div className="text-6xl font-bold text-primary animate-pulse">{countdown}</div>
-            <p className="text-muted-foreground mt-4">vs {matchState.opponentUsername}</p>
-          </Card>
-        </div>
-      );
-    }
-
-    // Show match result
-    if (matchWinner) {
-      return (
-        <div className="min-h-screen bg-gradient-to-br from-background to-primary/5 flex items-center justify-center">
-          <Card className="p-8 text-center space-y-4">
-            <Crown className={`w-16 h-16 mx-auto ${matchWinner === 'player' ? 'text-yellow-500' : 'text-muted-foreground'}`} />
-            <h2 className="text-3xl font-bold">
-              {matchWinner === 'player' ? t('ranked.victory') : t('ranked.defeat')}
-            </h2>
-            <p className="text-muted-foreground">
-              {matchState.playerWins} - {matchState.opponentWins}
-            </p>
-            <Button onClick={onBack}>{t('common.back')}</Button>
-          </Card>
-        </div>
-      );
-    }
-
+  if (matchInfo) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-background to-primary/5">
-        <GameMusicManager isGameActive={gameStarted} isGamePaused={gameLogic.isPaused} />
-        
-        <UnifiedBattleLayout
-          mainPlayer={mainPlayerState}
-          opponents={[opponentPlayerState]}
-          matchInfo={{
-            mode: '1v1',
-            bestOf: matchState.bestOf,
-            currentGame: matchState.currentGame
-          }}
-          incomingGarbage={incomingGarbage}
-          outgoingGarbage={outgoingGarbage}
-          onBack={() => {
-            setMatchFound(false);
-            setMatchState(null);
-            setGameStarted(false);
-          }}
-          isGameActive={gameStarted}
-          isPaused={gameLogic.isPaused}
-          cellSize={28}
-          enableGhost={settings.enableGhost}
-          connectionStatus={connectionStatus}
-        />
-      </div>
+      <RankedDuelGame
+        matchInfo={matchInfo}
+        onComplete={handleMatchComplete}
+        onExit={() => {
+          setMatchInfo(null);
+          void loadRank();
+          void loadRecentMatches();
+        }}
+      />
     );
   }
-
-  // Matchmaking lobby UI
-  const currentRank = getRankByPoints(playerRating);
-  const estimatedWaitTime = calculateEstimatedWaitTime();
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-900 via-red-900 to-black p-4">
       <div className="max-w-6xl mx-auto">
-        {/* Header */}
         <div className="flex items-center mb-8">
           <Button variant="ghost" onClick={onBack} className="mr-4 text-white hover:bg-white/10">
             <ArrowLeft className="w-4 h-4 mr-2" />
@@ -416,44 +284,47 @@ const RankedMatchmakingSystem: React.FC<RankedMatchmakingSystemProps> = ({ onSta
           </div>
         </div>
 
+        {seriesResult && (
+          <Alert className="mb-6 bg-gray-900/70 border-gray-700 text-white">
+            <Trophy className="h-4 w-4" />
+            <AlertDescription>
+              {seriesResult.won ? t('ranked.victory') : t('ranked.defeat')} · {seriesResult.playerWins} - {seriesResult.opponentWins}
+            </AlertDescription>
+          </Alert>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Player Rank Info */}
           <div className="lg:col-span-1">
             <RankingSystem playerPoints={playerRating} className="mb-6" />
-            
+
             <Card className="bg-gray-900/50 border-gray-700">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-white">
-                  <Target className="w-5 h-5" />
+                  <Trophy className="w-5 h-5" />
                   {t('ranked.season_stats')}
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="p-3 rounded-lg bg-yellow-500/10 border border-yellow-500/30 text-center">
-                  <Badge className="bg-yellow-600 text-white mb-2">{t('ranked.demo_mode')}</Badge>
-                  <p className="text-sm text-gray-400">{t('ranked.demo_notice')}</p>
+                <div className="flex justify-between">
+                  <span className="text-gray-400">{t('ranked.rank')}</span>
+                  <span className="font-semibold text-white">{playerTier || currentRank.tier}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-400">{t('ranked.games_played')}</span>
-                  <span className="font-semibold text-white">--</span>
+                  <span className="font-semibold text-white">{seasonStats.played}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-400">{t('ranked.win_rate')}</span>
-                  <span className="font-semibold text-gray-500">--</span>
+                  <span className="font-semibold text-white">{winRate === null ? '--' : `${winRate}%`}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">{t('ranked.average_pps')}</span>
-                  <span className="font-semibold text-white">--</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-400">{t('ranked.average_apm')}</span>
-                  <span className="font-semibold text-white">--</span>
+                  <span className="text-gray-400">Peak Rating</span>
+                  <span className="font-semibold text-white">{seasonStats.peak}</span>
                 </div>
               </CardContent>
             </Card>
           </div>
 
-          {/* Matchmaking */}
           <div className="lg:col-span-2">
             <Alert className="mb-6 bg-red-900/20 border-red-500 text-red-200">
               <AlertTriangle className="h-4 w-4" />
@@ -485,17 +356,17 @@ const RankedMatchmakingSystem: React.FC<RankedMatchmakingSystemProps> = ({ onSta
 
                     <div className="mb-6">
                       <div className="text-lg text-gray-300 mb-2">{t('ranked.estimated_time')}</div>
-                      <div className="text-2xl font-bold text-white">{estimatedWaitTime}s</div>
+                      <div className="text-2xl font-bold text-white">{queueStats.estimatedWaitSeconds}s</div>
                     </div>
 
                     <div className="flex items-center justify-center gap-2 mb-8">
                       <Badge className="bg-red-600 hover:bg-red-700 text-white text-lg px-4 py-2">
                         {currentRank.tier}
                       </Badge>
-                      <span className="text-gray-400">±2 rank range</span>
+                      <span className="text-gray-400">±{ratingRange}</span>
                     </div>
-                    
-                    <Button 
+
+                    <Button
                       onClick={handleStartSearch}
                       className="bg-red-600 hover:bg-red-700 text-white px-12 py-4 text-xl font-bold"
                       disabled={!user || user.isGuest}
@@ -503,11 +374,9 @@ const RankedMatchmakingSystem: React.FC<RankedMatchmakingSystemProps> = ({ onSta
                     >
                       {t('ranked.enter_matchmaking')}
                     </Button>
-                    
+
                     {(!user || user.isGuest) && (
-                      <p className="text-sm text-gray-500 mt-4">
-                        {t('ranked.need_login')}
-                      </p>
+                      <p className="text-sm text-gray-500 mt-4">{t('ranked.need_login')}</p>
                     )}
                   </div>
                 ) : (
@@ -516,22 +385,24 @@ const RankedMatchmakingSystem: React.FC<RankedMatchmakingSystemProps> = ({ onSta
                       <Clock className="w-12 h-12 text-white" />
                     </div>
                     <h3 className="text-2xl font-bold mb-4 text-white">{t('ranked.finding_match')}</h3>
-                    
-                    {/* 显示当前匹配范围 */}
+
                     <div className="mb-4 text-sm text-gray-300">
-                      {t('ranked.search_range')}: {playerRating} ± {getCurrentRatingRange()}
+                      {t('ranked.search_range')}: {playerRating} ± {ratingRange}
                     </div>
-                    
+
                     <div className="mb-6">
                       <div className="text-4xl font-mono font-bold text-red-400 mb-2">
                         {Math.floor(searchTime / 60)}:{(searchTime % 60).toString().padStart(2, '0')}
                       </div>
-                      <Progress 
-                        value={(searchTime / estimatedWaitTime) * 100} 
+                      <Progress
+                        value={Math.min(100, (searchTime / Math.max(1, queueStats.estimatedWaitSeconds)) * 100)}
                         className="mb-4 bg-gray-700"
                       />
+                      {!socketConnected && (
+                        <p className="text-sm text-amber-400">连接已断开，等待重连或取消匹配</p>
+                      )}
                     </div>
-                    
+
                     <Button
                       onClick={handleCancelSearch}
                       variant="outline"
@@ -544,15 +415,28 @@ const RankedMatchmakingSystem: React.FC<RankedMatchmakingSystemProps> = ({ onSta
               </CardContent>
             </Card>
 
-            {/* Recent Matches */}
             <Card className="bg-gray-900/50 border-gray-700">
               <CardHeader>
                 <CardTitle className="text-white">{t('ranked.recent_matches')}</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="text-center py-6 text-gray-500">
-                  <p>{t('ranked.no_recent')}</p>
-                </div>
+                {recentMatches.length === 0 ? (
+                  <div className="text-center py-6 text-gray-500"><p>{t('ranked.no_recent')}</p></div>
+                ) : (
+                  <div className="space-y-2">
+                    {recentMatches.map(match => {
+                      const myWins = match.player1_id === user?.id ? match.player1_wins : match.player2_wins;
+                      const theirWins = match.player1_id === user?.id ? match.player2_wins : match.player1_wins;
+                      const won = match.winner_id === user?.id;
+                      return (
+                        <div key={match.id} className="flex justify-between items-center p-3 rounded bg-black/20 text-sm">
+                          <span className="text-gray-300">vs {match.opponent_name}</span>
+                          <span className={won ? 'text-green-400' : 'text-red-400'}>{myWins} - {theirWins}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </CardContent>
             </Card>
           </div>
