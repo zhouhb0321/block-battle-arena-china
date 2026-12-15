@@ -56,17 +56,8 @@ export const ReplayPlayerV4Unified: React.FC<ReplayPlayerV4UnifiedProps> = ({
   
   const lastFrameTimeRef = useRef<number | null>(null);
   
-  // Music
-  const { requestPlayback, releasePlayback } = useMusicContext();
-  
-  useEffect(() => {
-    requestPlayback('replay', {
-      id: 'replay-music',
-      url: '/music/WotLK_main_title.mp3',
-      title: 'Replay Music'
-    });
-    return () => { releasePlayback('replay'); };
-  }, [requestPlayback, releasePlayback]);
+  // Replay music was removed with the unlicensed placeholder track; the
+  // browser tab keeps whatever the user selected in the music player.
   
   // Mark as replaying to prevent session timeout
   useEffect(() => {

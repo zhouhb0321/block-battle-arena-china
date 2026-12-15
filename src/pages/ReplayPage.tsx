@@ -32,11 +32,14 @@ const ReplayPage: React.FC = () => {
         const replayData = await loadReplayById(id);
 
         // Integrity guard: ensure the loaded replay matches the requested ID
+        // For share-token URLs, the DB id differs from the URL segment; only
+        // compare when the path segment is a DB id (UUID).
+        const requestedIsUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
         const loadedId =
           replayData?.id ||
           replayData?.v4Data?.metadata?.replayId ||
           replayData?.metadata?.replayId;
-        if (loadedId && loadedId !== id) {
+        if (requestedIsUuid && loadedId && loadedId !== id) {
           console.warn('[ReplayPage] Replay ID mismatch, forcing reload', { requested: id, loaded: loadedId });
           throw new Error(t('replay.loadFailed'));
         }

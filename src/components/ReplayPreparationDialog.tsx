@@ -92,14 +92,7 @@ export const ReplayPreparationDialog: React.FC<ReplayPreparationDialogProps> = (
     setErrorMessage('');
 
     try {
-      // 模拟加载进度
-      const progressInterval = setInterval(() => {
-        setLoadProgress(prev => Math.min(prev + 10, 90));
-      }, 100);
-
       const loadedReplay = await loadReplayById(replayId);
-      
-      clearInterval(progressInterval);
       setLoadProgress(100);
 
       if (loadedReplay) {
@@ -137,6 +130,7 @@ export const ReplayPreparationDialog: React.FC<ReplayPreparationDialogProps> = (
         throw new Error('录像数据无效或无法播放');
       }
     } catch (error) {
+      setLoadProgress(0);
       console.error('Failed to load replay:', error);
       setLoadingState('error');
       setLoadProgress(0);

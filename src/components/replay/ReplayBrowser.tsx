@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Play, Trash2, Share2, Filter, Calendar, ArrowUpDown } from 'lucide-react';
+import { Play, Trash2, Share2, Filter, Calendar, ArrowUpDown, Globe } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -47,7 +47,7 @@ export const ReplayBrowser: React.FC<ReplayBrowserProps> = ({ onPlayReplay }) =>
 
       if (filterTime !== 'all') {
         const now = new Date();
-        let startDate = new Date();
+        const startDate = new Date();
         
         switch (filterTime) {
           case 'today':
@@ -114,9 +114,32 @@ export const ReplayBrowser: React.FC<ReplayBrowserProps> = ({ onPlayReplay }) =>
   };
 
   const handleShare = (replay: any) => {
-    const shareUrl = `${window.location.origin}/replay/${replay.id}`;
+    const shareUrl = replay.is_public && replay.share_token
+      ? `${window.location.origin}/replay/${replay.share_token}`
+      : `${window.location.origin}/replay/${replay.id}`;
     navigator.clipboard.writeText(shareUrl);
     toast.success(t('replay.linkCopied'));
+  };
+
+  const handleTogglePublic = async (replay: any) => {
+    const nextPublic = !replay.is_public;
+    const update: Record<string, any> = { is_public: nextPublic };
+    if (nextPublic && !replay.share_token) {
+      update.share_token = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/-/g, '');
+    }
+    const { error } = await supabase.from('compressed_replays').update(update).eq('id', replay.id);
+    if (error) {
+      toast.error(t('replay.shareFailed'));
+      return;
+    }
+    setReplays(prev => prev.map(r => r.id === replay.id ? { ...r, ...update } : r));
+    if (nextPublic) {
+      const url = `${window.location.origin}/replay/${update.share_token || replay.share_token}`;
+      navigator.clipboard.writeText(url);
+      toast.success(t('replay.shareLinkReady'));
+    } else {
+      toast.success(t('replay.shareDisabled'));
+    }
   };
 
   const formatTime = (seconds: number) => {
@@ -293,6 +316,14 @@ export const ReplayBrowser: React.FC<ReplayBrowserProps> = ({ onPlayReplay }) =>
                       onClick={() => handleShare(replay)}
                     >
                       <Share2 className="w-3 h-3" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant={replay.is_public ? 'default' : 'outline'}
+                      onClick={() => handleTogglePublic(replay)}
+                      title={replay.is_public ? 'Public link on' : 'Share publicly'}
+                    >
+                      <Globe className="w-3 h-3" />
                     </Button>
                     <Button
                       size="sm"

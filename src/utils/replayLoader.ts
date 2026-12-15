@@ -127,12 +127,14 @@ export async function decodeV3ReplayActions(dataInput: string): Promise<DecodedA
  */
 export async function loadReplayById(replayId: string): Promise<any> {
   console.info('replayLoader: Loading replay by ID:', replayId);
-  
-  const { data, error } = await supabase
-    .from('compressed_replays')
-    .select('*')
-    .eq('id', replayId)
-    .single();
+
+  // A public share link carries the share_token; fall back to matching the
+  // share_token when the path segment is not a UUID.
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(replayId);
+  const query = supabase.from('compressed_replays').select('*');
+  const { data, error } = isUuid
+    ? await query.eq('id', replayId).single()
+    : await query.eq('share_token', replayId).eq('is_public', true).single();
 
   if (error) {
     console.error('replayLoader: Failed to load replay:', error);

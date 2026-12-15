@@ -588,44 +588,29 @@ export function useReplayRecorderV4() {
       const base64String = btoa(binaryString);
       console.log('[RecorderV4] Base64 encoded, length:', base64String.length, 'starts with:', base64String.substring(0, 20));
       
-      // Save to database using authenticated user ID with save category info
-      const { data, error } = await supabase
-        .from('compressed_replays')
-        .insert({
-          user_id: currentUser.id,  // Use confirmed authenticated user ID
-          game_mode: gameMode,
-          version: '4.0',
-          compressed_actions: base64String,
-          actions_count: eventsRef.current.length,
-          place_actions_count: lockCountRef.current,
-          final_score: gameStats.score,
-          final_lines: gameStats.lines,
-          final_level: gameStats.level,
-          pps: gameStats.pps,
-          apm: gameStats.apm,
-          duration_seconds: Math.floor(gameStats.duration / 1000),
-          seed: metadataRef.current.seed,
-          game_settings: metadataRef.current.settings,
-          checksum: extractedChecksum,
-          is_playable: true,
-          username: currentUser.email?.split('@')[0] || metadataRef.current.username,
-          // NEW: Save category metadata
-          save_category: saveEvaluation.category,
-          leaderboard_rank: saveEvaluation.rank || null,
-          is_featured: saveEvaluation.category === 'top500',
-          is_personal_best: saveEvaluation.category === 'personal_best'
-        })
-        .select('id')
-        .single();
-      
-      if (error) {
-        console.error('[RecorderV4] Database save error:', error, {
-          attemptedUserId: currentUser.id,
-          authUserId: currentUser.id
-        });
-        toast.error('录像保存失败', { description: error.message });
+      // Upload through the save-replay Edge Function: it validates the JSON and
+      // the binary payload, then writes with the service role so the row is
+      // marked verified. Clients cannot write verified rows directly.
+      const { data: saveResponse, error } = await supabase.functions.invoke('save-replay', {
+        body: {
+          replayData,
+          compressedActions: base64String,
+          meta: {
+            saveCategory: saveEvaluation.category,
+            roomContext: roomContext || null,
+          },
+        },
+      });
+
+      if (error || !saveResponse?.saved) {
+        const message = (saveResponse?.errors as string[] | undefined)?.join('; ')
+          || error?.message
+          || '回放校验或保存失败';
+        console.error('[RecorderV4] Save failed:', { error, saveResponse });
+        toast.error('录像保存失败', { description: message });
         return { saved: false };
       }
+      const data = { id: saveResponse.replayId as string };
       
       console.log('[RecorderV4] ✅ Replay saved successfully:', {
         id: data.id,
@@ -653,8 +638,8 @@ export function useReplayRecorderV4() {
       return {
         saved: true,
         replayId: data.id,
-        isNewRecord: saveEvaluation.category === 'personal_best' || saveEvaluation.category === 'top500',
-        saveCategory: saveEvaluation.category
+        isNewRecord: Boolean(saveResponse.isNewRecord),
+        saveCategory: (saveResponse.saveCategory as string) || saveEvaluation.category
       };
       
     } catch (err) {

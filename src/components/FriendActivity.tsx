@@ -45,6 +45,7 @@ const FriendActivity: React.FC<FriendActivityProps> = ({ friendIds }) => {
         .select('user_id, username, final_score, final_lines, game_mode, created_at, is_personal_best, pps, apm')
         .in('user_id', friendIds)
         .eq('is_personal_best', true)
+        .eq('is_verified', true)
         .order('created_at', { ascending: false })
         .limit(20);
 

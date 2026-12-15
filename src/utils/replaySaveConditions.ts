@@ -143,6 +143,7 @@ async function checkTop500Sprint(
       .from('compressed_replays')
       .select('id, duration_seconds')
       .in('game_mode', ['sprint40', '40lines', 'sprint'])
+      .eq('is_verified', true)
       .order('duration_seconds', { ascending: true })
       .limit(500);
     
@@ -193,6 +194,7 @@ async function checkTop500Score(
       .from('compressed_replays')
       .select('id, final_score')
       .in('game_mode', ['timeAttack2', 'ultra2min', 'ultra', 'blitz', '2min'])
+      .eq('is_verified', true)
       .order('final_score', { ascending: false })
       .limit(500);
     
@@ -246,6 +248,7 @@ async function checkPersonalBest(
       .select(column)
       .eq('user_id', userId)
       .eq('game_mode', gameMode)
+      .eq('is_verified', true)
       .order(column, { ascending })
       .limit(1)
       .maybeSingle();

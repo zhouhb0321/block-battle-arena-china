@@ -378,9 +378,11 @@ function decodeEvent(data: Uint8Array, offset: number): [V4Event | null, number]
           Array.from(data.slice(Math.max(0, offset - 5), Math.min(data.length, offset + 10)))
         );
         // 尝试跳过这个损坏的事件，继续解码
+        {
         const skipBytes = Math.min(32, data.length - pos - 16);
         console.warn(`[V4 Decoder] Skipping ${skipBytes} bytes to attempt recovery`);
         return [null, pos + skipBytes];
+        }
     }
   } catch (err) {
     console.error('Event decode error:', err);
@@ -509,10 +511,10 @@ export async function decodeV4Replay(data: Uint8Array): Promise<V4ReplayData | n
           ? 'Data looks like JSON - likely Uint8Array was serialized as JSON object instead of Base64'
           : 'Unknown format - may need to re-record replay'
       });
-      throw new Error(
-        `Invalid V4 replay format: Expected magic "RPV4" [82,80,86,52], got "${receivedStr}" [${receivedBytes.join(',')}]. ` +
-        `This replay may have been saved in an older format and needs to be re-recorded.`
+      console.warn(
+        `[V4 Decoder] Invalid V4 replay format: Expected magic "RPV4" [82,80,86,52], got "${receivedStr}" [${receivedBytes.join(',')}]`
       );
+      return null;
     }
     console.log('[V4 Decoder] ✅ Magic bytes verified: RPV4');
     pos += 4;
@@ -522,7 +524,8 @@ export async function decodeV4Replay(data: Uint8Array): Promise<V4ReplayData | n
     console.log('[V4 Decoder] Version byte:', version);
     if (version !== VERSION) {
       console.error('[V4 Decoder] Unsupported version:', version, 'expected:', VERSION);
-      throw new Error(`Unsupported version: ${version}, expected ${VERSION}`);
+      console.warn(`[V4 Decoder] Unsupported version: ${version}, expected ${VERSION}`);
+      return null;
     }
     
     // Decode header
@@ -597,10 +600,13 @@ export async function decodeV4Replay(data: Uint8Array): Promise<V4ReplayData | n
     const storedChecksum = new TextDecoder().decode(checksumBytes);
     console.log('[V4 Decoder] Stored checksum:', storedChecksum);
     
-    // Verify checksum - Use header + events range
-    const headerAndEventsBytes = new Uint8Array(headerBytes.length + (eventEnd - eventStart));
+    // Verify the checksum over exactly what the encoder hashed: the header JSON
+    // bytes followed by the concatenated event blocks (without the event-count
+    // varint). `pos2` is where the event blocks start.
+    const encodedEvents = data.slice(pos2, eventEnd);
+    const headerAndEventsBytes = new Uint8Array(headerBytes.length + encodedEvents.length);
     headerAndEventsBytes.set(headerBytes, 0);
-    headerAndEventsBytes.set(data.slice(eventStart, eventEnd), headerBytes.length);
+    headerAndEventsBytes.set(encodedEvents, headerBytes.length);
     const calculatedChecksum = await calculateChecksum(headerAndEventsBytes);
     console.log('[V4 Decoder] Calculated checksum:', calculatedChecksum);
     
@@ -629,10 +635,7 @@ export async function decodeV4Replay(data: Uint8Array): Promise<V4ReplayData | n
     };
   } catch (err) {
     console.error('[V4 Decoder] ❌ Decode failed:', err);
-    if (err instanceof Error) {
-      throw err;
-    }
-    throw new Error(`V4 decode error: ${err}`);
+    return null;
   }
 }
 
@@ -640,6 +643,7 @@ export async function decodeV4Replay(data: Uint8Array): Promise<V4ReplayData | n
 export function validateV4Replay(replay: V4ReplayData): V4ValidationResult {
   const errors: string[] = [];
   const warnings: string[] = [];
+  const validPieceTypes = ['I', 'O', 'T', 'S', 'Z', 'J', 'L'];
   const stats = {
     totalEvents: replay.events.length,
     spawnCount: 0,
@@ -666,7 +670,7 @@ export function validateV4Replay(replay: V4ReplayData): V4ValidationResult {
   }
   
   if (stats.keyframeCount === 0) {
-    warnings.push('No keyframes - recovery may be difficult');
+    errors.push('No KEYFRAME events (keyframes) - recovery is not possible');
   }
   
   if (stats.spawnCount < stats.lockCount) {
@@ -677,16 +681,47 @@ export function validateV4Replay(replay: V4ReplayData): V4ValidationResult {
     errors.push('Missing seed - cannot reproduce piece sequence');
   }
   
-  if (!replay.metadata.initialPieceSequence || replay.metadata.initialPieceSequence.length < 7) {
-    errors.push('Initial piece sequence incomplete');
+  if (replay.stats.lockCount !== stats.lockCount) {
+    errors.push(`Lock count mismatch: stats.lockCount=${replay.stats.lockCount}, actual=${stats.lockCount}`);
   }
-  
-  // Validate pieceType for SPAWN, LOCK, and FRAME events
-  const validPieceTypes = ['I', 'O', 'T', 'S', 'Z', 'J', 'L'];
+
+  if (!replay.metadata.initialPieceSequence || replay.metadata.initialPieceSequence.length < 7) {
+    errors.push('Initial piece sequence incomplete (initialPieceSequence requires at least 7 pieces)');
+  } else {
+    for (const piece of replay.metadata.initialPieceSequence) {
+      if (!validPieceTypes.includes(piece)) {
+        errors.push(`Invalid piece in initialPieceSequence: "${piece}"`);
+      }
+    }
+  }
+
+  // Validate pieceType and event integrity
+  let prevTimestamp = -Infinity;
   for (const e of replay.events) {
+    if (e.timestamp < prevTimestamp) {
+      warnings.push(`Non-monotonic timestamp at event timestamp=${e.timestamp} (previous=${prevTimestamp})`);
+    }
+    prevTimestamp = e.timestamp;
+
     if ((e.type === Op.SPAWN || e.type === Op.LOCK || e.type === Op.FRAME) && 'pieceType' in e) {
       if (!validPieceTypes.includes(e.pieceType)) {
-        errors.push(`Invalid pieceType "${e.pieceType}" at time ${e.timestamp}`);
+        errors.push(`Invalid piece type "${e.pieceType}" at time ${e.timestamp}`);
+      }
+    }
+
+    if (e.type === Op.KF) {
+      const kf = e as V4KeyframeEvent;
+      const board = kf.board as unknown;
+      if (!Array.isArray(board) || board.length === 0) {
+        errors.push(`Keyframe missing board at time ${e.timestamp}`);
+      } else {
+        const height = board.length;
+        const width = Array.isArray(board[0]) ? (board[0] as unknown[]).length : 0;
+        // 20 visible rows are standard; the recorder may include 3 hidden rows.
+        const validHeight = height === 20 || height === 23;
+        if (!validHeight || width !== 10) {
+          errors.push(`Keyframe board has invalid dimensions ${height}x${width} (expected 20x10 or 23x10) at time ${e.timestamp}`);
+        }
       }
     }
   }
