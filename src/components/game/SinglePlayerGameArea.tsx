@@ -12,6 +12,8 @@ import { ArrowLeft, Pause, Play, Undo2, Redo2 } from 'lucide-react';
 import { useTetrisGame } from './TetrisGameProvider';
 import FloatingMusicControl from '@/components/FloatingMusicControl';
 import BackgroundWallpaper from '@/components/BackgroundWallpaper';
+import MobileControls from '@/components/MobileControls';
+import { useIsMobile } from '@/hooks/use-mobile';
 
 // 时间格式化为 mm:ss.SSS
 const formatMs = (ms: number) => {
@@ -37,6 +39,7 @@ const SinglePlayerGameArea: React.FC<SinglePlayerGameAreaProps> = ({
   
   const [displayTimeMs, setDisplayTimeMs] = useState(0);
   const gameContainerRef = useRef<HTMLDivElement>(null);
+  const isMobile = useIsMobile();
 
   const handleAchievementComplete = useCallback((id: string) => {
     gameLogic.removeAchievement?.(id);
@@ -94,7 +97,7 @@ const SinglePlayerGameArea: React.FC<SinglePlayerGameAreaProps> = ({
         isGamePaused={gameLogic.isPaused} 
       />
       <BackgroundWallpaper>
-        <div className="flex justify-center items-start p-4 gap-4">
+        <div className={`flex justify-center items-start gap-4 ${isMobile ? 'flex-col p-1' : 'p-4'}`}>
           <div className="w-48 flex flex-col gap-4 h-full">
             <div className={`p-3 rounded-lg border ${getPanelThemeClasses()}`}>
               <HoldPieceDisplay
@@ -166,7 +169,7 @@ const SinglePlayerGameArea: React.FC<SinglePlayerGameAreaProps> = ({
                 board={gameLogic.board}
                 currentPiece={gameLogic.currentPiece}
                 ghostPiece={gameLogic.ghostPiece || null}
-                cellSize={32}
+                cellSize={isMobile ? 22 : 32}
               />
             </div>
             {gameLogic.phase === 'countdown' && (
@@ -191,6 +194,19 @@ const SinglePlayerGameArea: React.FC<SinglePlayerGameAreaProps> = ({
           </div>
         </div>
       </BackgroundWallpaper>
+      {isMobile && (
+        <MobileControls
+          onMoveLeft={() => gameLogic.movePiece(-1, 0)}
+          onMoveRight={() => gameLogic.movePiece(1, 0)}
+          onSoftDrop={() => gameLogic.movePiece(0, 1)}
+          onHardDrop={gameLogic.hardDrop}
+          onRotateClockwise={gameLogic.rotatePieceClockwise}
+          onRotateCounterclockwise={gameLogic.rotatePieceCounterclockwise}
+          onRotate180={gameLogic.rotatePiece180}
+          onHold={gameLogic.holdCurrentPiece}
+          onPause={() => (gameLogic.isPaused ? gameLogic.resumeGame() : gameLogic.pauseGame())}
+        />
+      )}
     </div>
   );
 };

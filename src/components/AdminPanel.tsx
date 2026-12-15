@@ -7,13 +7,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { supabase } from '@/integrations/supabase/client';
 import { Users, GamepadIcon, DollarSign, Megaphone, Activity, AlertCircle, FolderOpen } from 'lucide-react';
-import AdminLogsPanel from './AdminLogsPanel';
 import AdminResourceManager from './AdminResourceManager';
 import UserManagementTable from './UserManagementTable';
 import LogManagement from '../LogManagement';
 import GameRecordManagement from './GameRecordManagement';
 import RevenueManagement from '../RevenueManagement';
-import AdvertisingManagement from '../AdvertisingManagement';
+import AdvertisingManagementPro from './admin/AdvertisingManagementPro';
 import DatabaseOptimization from '../DatabaseOptimization';
 import SecurityDashboard from './SecurityDashboard';
 import FeedbackPanel from './admin/FeedbackPanel';
@@ -243,7 +242,7 @@ const AdminPanel: React.FC = () => {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <AdvertisingManagement />
+              <AdvertisingManagementPro />
             </CardContent>
           </Card>
         </TabsContent>

@@ -51,20 +51,6 @@ const AdminResourceManager: React.FC = () => {
 
   const typedUser = user as (typeof user & { isAdmin?: boolean });
 
-  // 检查管理员权限
-  if (!typedUser?.isAdmin) {
-    return (
-      <div className="container mx-auto p-6">
-        <Card>
-          <CardContent className="pt-6 text-center">
-            <h2 className="text-xl font-semibold mb-2">访问被拒绝</h2>
-            <p className="text-muted-foreground">需要管理员权限</p>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
   // 检查音频文件是否存在
   const checkAudioExists = (url: string): Promise<boolean> => {
     return new Promise((resolve) => {
@@ -293,6 +279,20 @@ const AdminResourceManager: React.FC = () => {
     loadMusicFiles();
     loadWallpaperFiles();
   }, []);
+
+  // 检查管理员权限（放在所有 hooks 之后，避免条件调用 hooks）
+  if (!typedUser?.isAdmin) {
+    return (
+      <div className="container mx-auto p-6">
+        <Card>
+          <CardContent className="pt-6 text-center">
+            <h2 className="text-xl font-semibold mb-2">访问被拒绝</h2>
+            <p className="text-muted-foreground">需要管理员权限</p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

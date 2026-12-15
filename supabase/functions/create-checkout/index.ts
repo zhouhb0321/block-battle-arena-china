@@ -43,7 +43,14 @@ serve(async (req) => {
       customerId = customers.data[0].id;
     }
 
+    if (customerId) {
+      await stripe.customers.update(customerId, { metadata: { user_id: user.id } });
+    }
+
     const session = await stripe.checkout.sessions.create({
+      client_reference_id: user.id,
+      metadata: { user_id: user.id },
+      subscription_data: { metadata: { user_id: user.id } },
       customer: customerId,
       customer_email: customerId ? undefined : user.email,
       line_items: [{ price: priceId, quantity: 1 }],

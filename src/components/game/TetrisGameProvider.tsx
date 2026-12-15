@@ -57,7 +57,7 @@ export const TetrisGameProvider: React.FC<TetrisGameProviderProps> = ({
   // The onGameEnd callback is removed.
   const gameLogic = useGameLogic({
     gameMode,
-    // @ts-ignore - Temporarily ignore while refactoring. Will be removed from hook next.
+    // @ts-expect-error - Temporarily ignore while refactoring. Will be removed from hook next.
     onGameEnd: () => {},
     undoSteps: gameSettings.undoSteps,
   });

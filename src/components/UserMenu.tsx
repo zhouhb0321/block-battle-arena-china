@@ -28,6 +28,7 @@ import {
 } from '@/components/ui/tooltip';
 import { useModalClose } from '@/hooks/useModalClose';
 import { useUnreadMessages } from '@/hooks/useUnreadMessages';
+import { useUserLevel } from '@/hooks/useUserLevel';
 
 // Separate BadgeCollection modal component for proper close handling
 const BadgeCollectionModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
@@ -80,6 +81,7 @@ const UserMenu: React.FC<UserMenuProps> = ({ onNavigate }) => {
   const { t } = useLanguage();
   const gameRecording = useGameRecording();
   const { unreadCount } = useUnreadMessages();
+  const userLevel = useUserLevel(user?.id, user?.isGuest);
   const [showProfileSettings, setShowProfileSettings] = useState(false);
   const [showSubscriptionPlans, setShowSubscriptionPlans] = useState(false);
   const [showFriendSystem, setShowFriendSystem] = useState(false);
@@ -160,11 +162,6 @@ const UserMenu: React.FC<UserMenuProps> = ({ onNavigate }) => {
     }
   };
 
-  const getUserLevel = () => {
-    // 模拟用户等级计算
-    return Math.floor(Math.random() * 50) + 1;
-  };
-
   // 渲染带快捷键提示的菜单项
   const renderMenuItem = (
     icon: React.ReactNode, 
@@ -226,7 +223,7 @@ const UserMenu: React.FC<UserMenuProps> = ({ onNavigate }) => {
             <DropdownMenuLabel className="flex flex-col py-3">
               <span className="font-medium truncate">{user.username || user.email}</span>
               <span className="text-sm text-muted-foreground">
-                {t('level')} {getUserLevel()}
+                {t('level')} {userLevel?.level ?? 1}
               </span>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />

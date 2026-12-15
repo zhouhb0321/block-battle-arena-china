@@ -83,7 +83,7 @@ const useLocalStorage = <T>(key: string, initialValue: T) => {
 };
 
 export const useUserSettings = () => {
-  const { user } = useAuth ? useAuth() : { user: null };
+  const { user } = useAuth();
   const [settings, setSettings] = useLocalStorage<UserSettings>('userSettings', DEFAULT_GUEST_SETTINGS);
   const [loading, setLoading] = useState(false);
 

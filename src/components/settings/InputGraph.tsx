@@ -9,6 +9,12 @@ interface InputEvent {
   latency: number;
 }
 
+/**
+ * Measure the real dispatch-to-handler latency of keyboard input. We sample
+ * `event.timeStamp` (the moment the browser queued the event) and compare it
+ * to `performance.now()` at handler time, so the number reflects genuine
+ * scheduling delay instead of a simulated constant.
+ */
 const InputGraph: React.FC = () => {
   const [events, setEvents] = useState<InputEvent[]>([]);
   const [avgLatency, setAvgLatency] = useState(0);
@@ -16,21 +22,17 @@ const InputGraph: React.FC = () => {
 
   useEffect(() => {
     const handleKeyEvent = (e: KeyboardEvent, type: 'press' | 'release') => {
+      const now = performance.now();
       const timestamp = Date.now() - startTime.current;
-      const latency = performance.now() % 10; // Simulated latency
+      // KeyboardEvent.timeStamp is in the same time origin as performance.now().
+      const latency = Math.max(0, Number((now - e.timeStamp).toFixed(2)));
 
       setEvents(prev => {
         const newEvents = [
           ...prev,
-          {
-            timestamp,
-            key: e.code,
-            type,
-            latency
-          }
+          { timestamp, key: e.code, type, latency },
         ].slice(-50); // Keep last 50 events
 
-        // Calculate average latency
         const latencies = newEvents.map(ev => ev.latency);
         const avg = latencies.reduce((a, b) => a + b, 0) / latencies.length;
         setAvgLatency(avg);
@@ -53,7 +55,7 @@ const InputGraph: React.FC = () => {
 
   const chartData = events.map(event => ({
     time: event.timestamp / 1000,
-    latency: event.latency
+    latency: event.latency,
   }));
 
   return (
@@ -92,7 +94,7 @@ const InputGraph: React.FC = () => {
         )}
 
         <div className="text-xs text-muted-foreground text-center">
-          按任意键开始记录输入数据
+          按任意键开始记录输入数据（延迟为事件派发到处理的真实耗时）
         </div>
       </CardContent>
     </Card>

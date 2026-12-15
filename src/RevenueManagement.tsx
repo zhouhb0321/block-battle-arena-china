@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,179 +7,122 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
-import { Search, Download, DollarSign, Users, TrendingUp, Calendar } from 'lucide-react';
+import { Search, DollarSign, Users, TrendingUp, Calendar, RefreshCw } from 'lucide-react';
 
-interface Subscriber {
+interface SubscriberRow {
   id: string;
-  user_id: string;
+  user_id: string | null;
   username: string;
   email: string;
-  subscription_tier: 'free' | 'basic' | 'premium' | 'vip';
+  subscription_tier: string;
   subscribed: boolean;
-  subscription_end: string;
+  subscription_end: string | null;
   created_at: string;
   updated_at: string;
-  stripe_customer_id?: string;
+  stripe_customer_id?: string | null;
 }
 
-interface RevenueData {
+interface RevenueMonth {
   month: string;
-  revenue: number;
-  subscribers: number;
-}
-
-interface PaymentRecord {
-  id: string;
-  user_id: string;
-  username: string;
-  amount: number;
-  payment_type: 'subscription' | 'donation' | 'upgrade';
-  payment_date: string;
-  status: 'completed' | 'pending' | 'failed';
+  activeSubscribers: number;
+  newSubscribers: number;
 }
 
 const RevenueManagement: React.FC = () => {
-  const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
-  const [paymentRecords, setPaymentRecords] = useState<PaymentRecord[]>([]);
+  const [subscribers, setSubscribers] = useState<SubscriberRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterTier, setFilterTier] = useState('all');
   const { toast } = useToast();
-  const [revenueData, setRevenueData] = useState<RevenueData[]>([]);
+  const [revenueMonths, setRevenueMonths] = useState<RevenueMonth[]>([]);
 
-  useEffect(() => {
-    fetchSubscribers();
-    fetchPaymentRecords();
-    fetchRevenueData();
-  }, []);
-
-  const fetchSubscribers = async () => {
+  const loadAll = useCallback(async () => {
+    setLoading(true);
     try {
-      // Use the secure function instead of direct table access
+      // Authoritative subscription rows come from the Stripe webhook; read them
+      // through the admin-guarded SECURITY DEFINER function.
       const { data, error } = await supabase.rpc('get_subscribers_safe');
-      
       if (error) throw error;
 
-      const formattedSubscribers = data?.map(sub => ({
+      const ids = (data || []).map((sub: any) => sub.user_id).filter(Boolean);
+      let profileMap = new Map<string, string>();
+      if (ids.length > 0) {
+        const { data: profiles } = await supabase
+          .from('user_profiles')
+          .select('id, username')
+          .in('id', ids);
+        profileMap = new Map((profiles || []).map((p: any) => [p.id, p.username]));
+      }
+
+      const rows = (data || []).map((sub: any) => ({
         id: sub.id,
         user_id: sub.user_id,
-        username: sub.user_profiles?.username || 'Unknown',
-        email: sub.email,
+        username: profileMap.get(sub.user_id) || (sub.masked_email ? sub.masked_email.split('@')[0] : 'Unknown'),
+        email: sub.masked_email || '',
         subscription_tier: sub.subscription_tier || 'free',
-        subscribed: sub.subscribed,
+        subscribed: Boolean(sub.subscribed),
         subscription_end: sub.subscription_end,
         created_at: sub.created_at,
         updated_at: sub.updated_at,
-        stripe_customer_id: sub.stripe_customer_id
-      })) || [];
+        stripe_customer_id: sub.stripe_status === 'has_stripe_id' ? 'linked' : null,
+      }));
+      setSubscribers(rows);
 
-      setSubscribers(formattedSubscribers);
+      // Monthly breakdown is derived from the real rows: new subscribers per
+      // month plus the snapshot of active subscribers as of that month end.
+      const byMonth = new Map<string, { newCount: number }>();
+      for (const row of rows) {
+        const key = String(row.created_at || '').slice(0, 7);
+        if (!key) continue;
+        byMonth.set(key, { newCount: (byMonth.get(key)?.newCount || 0) + 1 });
+      }
+      const months: RevenueMonth[] = [...byMonth.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .slice(-12)
+        .map(([month, stats]) => ({
+          month,
+          newSubscribers: stats.newCount,
+          activeSubscribers: rows.filter(row => {
+            if (!row.subscribed) return false;
+            const created = String(row.created_at || '').slice(0, 7);
+            return created <= month && (!row.subscription_end || row.subscription_end.slice(0, 7) >= month);
+          }).length,
+        }));
+      setRevenueMonths(months);
     } catch (error) {
       console.error('Error fetching subscribers:', error);
       toast({
-        title: "错误",
-        description: "获取订阅用户数据失败",
-        variant: "destructive"
+        title: '错误',
+        description: '获取订阅用户数据失败',
+        variant: 'destructive',
       });
+    } finally {
+      setLoading(false);
     }
-  };
+  }, [toast]);
 
-  const fetchPaymentRecords = async () => {
-    // 这里需要根据实际的支付记录表来实现
-    // 目前使用模拟数据
-    const mockPayments: PaymentRecord[] = [
-      {
-        id: 'pay001',
-        user_id: 'user001',
-        username: 'player1',
-        amount: 99,
-        payment_type: 'subscription',
-        payment_date: '2023-06-15T10:30:00Z',
-        status: 'completed'
-      },
-      {
-        id: 'pay002',
-        user_id: 'user002',
-        username: 'player2',
-        amount: 199,
-        payment_type: 'subscription',
-        payment_date: '2023-06-14T14:20:00Z',
-        status: 'completed'
-      }
-    ];
-    setPaymentRecords(mockPayments);
-  };
-
-  const fetchRevenueData = async () => {
-    // 这里需要根据实际需求从数据库聚合收入数据
-    const mockRevenueData: RevenueData[] = [
-      { month: '2023-01', revenue: 12000, subscribers: 120 },
-      { month: '2023-02', revenue: 15000, subscribers: 150 },
-      { month: '2023-03', revenue: 18000, subscribers: 180 },
-      { month: '2023-04', revenue: 14000, subscribers: 140 },
-      { month: '2023-05', revenue: 21000, subscribers: 210 },
-      { month: '2023-06', revenue: 19000, subscribers: 190 }
-    ];
-    setRevenueData(mockRevenueData);
-    setLoading(false);
-  };
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
 
   const filteredSubscribers = subscribers.filter(subscriber => {
-    const matchesSearch = !searchTerm || 
+    const matchesSearch = !searchTerm ||
       subscriber.username.toLowerCase().includes(searchTerm.toLowerCase()) ||
       subscriber.email.toLowerCase().includes(searchTerm.toLowerCase());
-    
     const matchesTier = filterTier === 'all' || subscriber.subscription_tier === filterTier;
-    
     return matchesSearch && matchesTier;
   });
-  const handleAdjustSubscription = async (userId: string) => {
-    try {
-      // 这里实现调整用户订阅的逻辑
-      toast({
-        title: "成功",
-        description: `已调整用户 ${userId} 的订阅状态`
-      });
-    } catch (error) {
-      console.error('Error adjusting subscription:', error);
-      toast({
-        title: "错误",
-        description: "调整订阅状态失败",
-        variant: "destructive"
-      });
-    }
-  };
 
-  const handleSendRenewalReminder = async (userId: string) => {
-    try {
-      // 这里实现发送续费提醒的逻辑
-      toast({
-        title: "成功",
-        description: `已向用户发送续费提醒`
-      });
-    } catch (error) {
-      console.error('Error sending reminder:', error);
-      toast({
-        title: "错误",
-        description: "发送提醒失败",
-        variant: "destructive"
-      });
-    }
-  };
-
-  const getTierDisplay = (tier: string) => {
-    const tiers: { [key: string]: string } = {
-      'free': '免费用户',
-      'basic': '基础版',
-      'premium': '高级版',
-      'vip': 'VIP版'
-    };
-    return tiers[tier] || tier;
-  };
+  const activeSubscribers = subscribers.filter(s => s.subscribed).length;
+  const expiringSoon = subscribers.filter(s => {
+    if (!s.subscribed || !s.subscription_end) return false;
+    const end = new Date(s.subscription_end).getTime();
+    return end > Date.now() && end < Date.now() + 7 * 24 * 60 * 60 * 1000;
+  }).length;
+  const latestMonth = revenueMonths[revenueMonths.length - 1];
 
   const getTierBadge = (tier: string, subscribed: boolean) => {
     if (!subscribed) return <Badge variant="secondary">未订阅</Badge>;
-    
     switch (tier) {
       case 'basic': return <Badge variant="outline">基础版</Badge>;
       case 'premium': return <Badge variant="default">高级版</Badge>;
@@ -188,41 +131,32 @@ const RevenueManagement: React.FC = () => {
     }
   };
 
-  const calculateStats = () => {
-    const totalSubscribers = subscribers.length;
-    const activeSubscribers = subscribers.filter(s => s.subscribed).length;
-    const totalRevenue = paymentRecords
-      .filter(p => p.status === 'completed')
-      .reduce((sum, p) => sum + p.amount, 0);
-    const monthlyRevenue = revenueData.length > 0 ? 
-      revenueData[revenueData.length - 1].revenue : 0;
-
-    return { totalSubscribers, activeSubscribers, totalRevenue, monthlyRevenue };
-  };
-
-  const stats = calculateStats();
-
-  const formatDateTime = (dateString: string) => {
+  const formatDateTime = (dateString: string | null) => {
+    if (!dateString) return '-';
     return new Date(dateString).toLocaleString('zh-CN');
   };
 
   if (loading) {
     return <div className="flex justify-center p-8">加载收入管理数据中...</div>;
   }
+
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <h2 className="text-2xl font-bold">收入管理</h2>
+        <Button variant="outline" size="sm" onClick={loadAll}>
+          <RefreshCw className="h-4 w-4 mr-2" />
+          刷新
+        </Button>
       </div>
 
-      {/* 统计卡片 */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card>
           <CardContent className="pt-6">
             <div className="flex items-center">
               <Users className="h-8 w-8 text-blue-600" />
               <div className="ml-4">
-                <div className="text-2xl font-bold">{stats.totalSubscribers}</div>
+                <div className="text-2xl font-bold">{subscribers.length}</div>
                 <p className="text-sm text-muted-foreground">订阅用户总数</p>
               </div>
             </div>
@@ -233,7 +167,7 @@ const RevenueManagement: React.FC = () => {
             <div className="flex items-center">
               <TrendingUp className="h-8 w-8 text-green-600" />
               <div className="ml-4">
-                <div className="text-2xl font-bold">{stats.activeSubscribers}</div>
+                <div className="text-2xl font-bold">{activeSubscribers}</div>
                 <p className="text-sm text-muted-foreground">活跃订阅用户</p>
               </div>
             </div>
@@ -244,8 +178,8 @@ const RevenueManagement: React.FC = () => {
             <div className="flex items-center">
               <DollarSign className="h-8 w-8 text-yellow-600" />
               <div className="ml-4">
-                <div className="text-2xl font-bold">¥{stats.totalRevenue.toLocaleString()}</div>
-                <p className="text-sm text-muted-foreground">总收入</p>
+                <div className="text-2xl font-bold">Stripe</div>
+                <p className="text-sm text-muted-foreground">收入以 Stripe 账单为准</p>
               </div>
             </div>
           </CardContent>
@@ -255,8 +189,8 @@ const RevenueManagement: React.FC = () => {
             <div className="flex items-center">
               <Calendar className="h-8 w-8 text-purple-600" />
               <div className="ml-4">
-                <div className="text-2xl font-bold">¥{stats.monthlyRevenue.toLocaleString()}</div>
-                <p className="text-sm text-muted-foreground">本月收入</p>
+                <div className="text-2xl font-bold">{expiringSoon}</div>
+                <p className="text-sm text-muted-foreground">7 天内到期</p>
               </div>
             </div>
           </CardContent>
@@ -264,17 +198,15 @@ const RevenueManagement: React.FC = () => {
       </div>
 
       <Tabs defaultValue="subscribers" className="w-full">
-        <TabsList className="grid w-full grid-cols-3">
+        <TabsList className="grid w-full grid-cols-2">
           <TabsTrigger value="subscribers">订阅用户</TabsTrigger>
-          <TabsTrigger value="payments">支付记录</TabsTrigger>
-          <TabsTrigger value="analytics">收入分析</TabsTrigger>
+          <TabsTrigger value="analytics">订阅趋势</TabsTrigger>
         </TabsList>
 
         <TabsContent value="subscribers" className="space-y-4">
-          {/* 搜索和过滤 */}
           <Card>
             <CardContent className="pt-6">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="relative">
                   <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
                   <Input
@@ -297,17 +229,10 @@ const RevenueManagement: React.FC = () => {
                     <option value="vip">VIP版</option>
                   </select>
                 </div>
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm">
-                    <Download className="h-4 w-4 mr-2" />
-                    导出
-                  </Button>
-                </div>
               </div>
             </CardContent>
           </Card>
 
-          {/* 订阅用户列表 */}
           <Card>
             <CardHeader>
               <CardTitle>订阅用户列表 ({filteredSubscribers.length})</CardTitle>
@@ -323,7 +248,6 @@ const RevenueManagement: React.FC = () => {
                       <TableHead>订阅状态</TableHead>
                       <TableHead>到期时间</TableHead>
                       <TableHead>创建时间</TableHead>
-                      <TableHead>操作</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -335,80 +259,12 @@ const RevenueManagement: React.FC = () => {
                           {getTierBadge(subscriber.subscription_tier, subscriber.subscribed)}
                         </TableCell>
                         <TableCell>
-                          <Badge variant={subscriber.subscribed ? "default" : "secondary"}>
+                          <Badge variant={subscriber.subscribed ? 'default' : 'secondary'}>
                             {subscriber.subscribed ? '已订阅' : '未订阅'}
                           </Badge>
                         </TableCell>
-                        <TableCell>
-                          {subscriber.subscription_end ? 
-                            formatDateTime(subscriber.subscription_end) : '-'}
-                        </TableCell>
+                        <TableCell>{formatDateTime(subscriber.subscription_end)}</TableCell>
                         <TableCell>{formatDateTime(subscriber.created_at)}</TableCell>
-                        <TableCell>
-                          <div className="flex gap-2">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => handleAdjustSubscription(subscriber.user_id)}
-                            >
-                              调整权益
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => handleSendRenewalReminder(subscriber.user_id)}
-                            >
-                              续费提醒
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="payments" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>支付记录</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="rounded-md border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>用户名</TableHead>
-                      <TableHead>金额</TableHead>
-                      <TableHead>支付类型</TableHead>
-                      <TableHead>状态</TableHead>
-                      <TableHead>支付时间</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {paymentRecords.map((payment) => (
-                      <TableRow key={payment.id}>
-                        <TableCell className="font-medium">{payment.username}</TableCell>
-                        <TableCell>¥{payment.amount}</TableCell>
-                        <TableCell>
-                          <Badge variant="outline">
-                            {payment.payment_type === 'subscription' ? '订阅' : 
-                             payment.payment_type === 'donation' ? '捐赠' : '升级'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={
-                            payment.status === 'completed' ? 'default' :
-                            payment.status === 'pending' ? 'secondary' : 'destructive'
-                          }>
-                            {payment.status === 'completed' ? '已完成' :
-                             payment.status === 'pending' ? '处理中' : '失败'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>{formatDateTime(payment.payment_date)}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -421,20 +277,29 @@ const RevenueManagement: React.FC = () => {
         <TabsContent value="analytics" className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle>月度收入趋势</CardTitle>
+              <CardTitle>月度订阅趋势</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="space-y-4">
-                {revenueData.map((data, index) => (
-                  <div key={index} className="flex justify-between items-center p-3 border rounded">
-                    <div>
-                      <div className="font-medium">{data.month}</div>
-                      <div className="text-sm text-muted-foreground">{data.subscribers} 订阅用户</div>
+              {revenueMonths.length === 0 ? (
+                <p className="text-muted-foreground">暂无订阅数据</p>
+              ) : (
+                <div className="space-y-4">
+                  {revenueMonths.map((month) => (
+                    <div key={month.month} className="flex justify-between items-center p-3 border rounded">
+                      <div>
+                        <div className="font-medium">{month.month}</div>
+                        <div className="text-sm text-muted-foreground">
+                          新增 {month.newSubscribers} 人
+                        </div>
+                      </div>
+                      <div className="text-lg font-bold">{month.activeSubscribers} 活跃订阅</div>
                     </div>
-                    <div className="text-lg font-bold">¥{data.revenue.toLocaleString()}</div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground mt-4">
+                订阅状态由 Stripe webhook 同步；收入金额请以 Stripe 账单为准。
+              </p>
             </CardContent>
           </Card>
         </TabsContent>
