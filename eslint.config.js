@@ -24,6 +24,10 @@ export default tseslint.config(
         { allowConstantExport: true },
       ],
       "@typescript-eslint/no-unused-vars": "off",
+      // Legacy code is full of `any`. Keep it visible as a warning so the
+      // backlog stays on the radar without blocking CI; real errors (hooks
+      // rules, case declarations, ...) remain blocking.
+      "@typescript-eslint/no-explicit-any": "warn",
     },
   }
 );

@@ -45,10 +45,12 @@ Option C (later): buy `blockbattle.gg`, attach it; custom domains bypass SSO aut
 
 ## 4. Known risks
 
-- Rooms are kept in Edge Function memory; two players may land on different instances and never see each other.
-- WebSocket join trusts `userId` from the URL (spoofable); acceptable for closed beta, not for ranked.
+- ~~Rooms are kept in Edge Function memory~~ → 已通过服务端状态机 + DB 校验修复（仍为单实例内存态，跨实例不一致是已知限制）。
+- ~~WebSocket join trusts `userId` from the URL (spoofable)~~ → 已改为 JWT 鉴权，服务端从 token 解析 userId。
 - Guest accounts cannot use the WebSocket path (`useBattleWebSocket` returns for `isGuest`).
-- Two chat implementations exist (`RoomChat` and `BattleRoomLobby`); test both entry points.
+- ~~Two chat implementations exist (`RoomChat` and `BattleRoomLobby`)~~ → `RoomChat` 已删除，仅保留 `BattleRoomLobby` 聊天。
+
+> 注：本计划中的"Known risks"已随 Phase 0/1 的修复更新。完整的上线前检查请见 `docs/RELEASE_CHECKLIST.md`。
 
 ## 5. Bug report template
 
