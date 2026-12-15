@@ -1,10 +1,19 @@
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { User, Session } from '@supabase/supabase-js';
-import { supabase } from '@/integrations/supabase/client';
+import { supabase, supabaseUrl } from '@/integrations/supabase/client';
 import { debugLog } from '@/utils/debugLogger';
 import { isNetworkError, getNetworkErrorMessage, withNetworkRetry } from '@/utils/networkUtils';
 import { authRecoveryManager } from '@/utils/authRecovery';
+
+// Derive the project id from the configured URL instead of hard-coding it.
+const supabaseProjectId = (() => {
+  try {
+    return new URL(supabaseUrl).hostname.split('.')[0];
+  } catch {
+    return '';
+  }
+})();
 
 interface ExtendedUser extends User {
   isAdmin?: boolean;
@@ -81,7 +90,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         storageTypes.forEach(storage => {
           const keys = Object.keys(storage);
           keys.forEach(key => {
-            if (key.includes('supabase') && !key.includes('wcwnyvoezudyxiayyzek')) {
+            // Keep sessions for the currently configured project; drop stale auth
+            // keys left over from old/incorrect Supabase projects.
+            if (key.includes('supabase') && !key.includes(supabaseProjectId)) {
               storage.removeItem(key);
               console.log(`[AUTH] 清除损坏的缓存项: ${key}`);
             }

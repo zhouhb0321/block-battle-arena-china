@@ -17,3 +17,15 @@ verify_jwt = false
 
 [functions.keep-alive]
 verify_jwt = false
+
+[functions.save-replay]
+verify_jwt = false
+
+[functions.stripe-webhook]
+verify_jwt = false
+
+[functions.battle-websocket]
+verify_jwt = false
+
+[functions.ranked-matchmaking]
+verify_jwt = false

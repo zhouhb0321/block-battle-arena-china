@@ -1,6 +1,7 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { supabase, supabaseUrl } from '@/integrations/supabase/client';
 
 export interface BattleWebSocketMessage {
   type: string;
@@ -9,14 +10,31 @@ export interface BattleWebSocketMessage {
   from?: string;
   seed?: string;
   countdown?: number;
+  countdownEndsAt?: number;
   syncTime?: number;
-  participants?: any[];
+  roundStartedAt?: number;
+  phase?: 'waiting' | 'countdown' | 'playing' | 'paused' | 'round_over' | 'finished';
+  hostId?: string;
+  mode?: string;
+  customSettings?: any;
+  round?: number;
+  currentMatch?: number;
+  gameState?: any;
+  scores?: Record<string, number>;
+  matchWins?: Record<string, number>;
+  winner?: string;
+  nextMatch?: number;
+  finalScores?: Record<string, number>;
   winningTeam?: 'A' | 'B';
+  eliminatedPlayer?: string;
+  remainingPlayers?: number;
+  participants?: any[];
   remainingA?: number;
   remainingB?: number;
   totalPlayers?: number;
   compressed?: boolean;
   pingId?: string; // 用于 ping 响应匹配
+  reason?: string;
 }
 
 export interface ConnectionStatus {
@@ -125,9 +143,27 @@ export const useBattleWebSocket = (): BattleWebSocketHook => {
     }
   }, []);
 
-  const connect = useCallback((roomId: string, asSpectator: boolean = false) => {
+  const connect = useCallback(async (roomId: string, asSpectator: boolean = false) => {
     if (!user || user.isGuest) {
       console.error('User must be authenticated to connect to battle websocket');
+      return;
+    }
+
+    // The Edge Function authenticates the connection from this JWT and derives
+    // the player id from it; the client never sends its own userId.
+    let accessToken: string | undefined;
+    try {
+      if (user.id.startsWith('guest_')) {
+        console.error('Guest accounts cannot connect to battle websocket');
+        return;
+      }
+      const { data: sessionData } = await supabase.auth.getSession();
+      accessToken = sessionData.session?.access_token;
+    } catch (sessionError) {
+      console.error('Failed to read auth session for battle websocket:', sessionError);
+    }
+    if (!accessToken) {
+      console.error('No Supabase access token available for battle websocket');
       return;
     }
 
@@ -146,7 +182,8 @@ export const useBattleWebSocket = (): BattleWebSocketHook => {
 
     // 添加 spectator 参数到 WebSocket URL
     const spectatorParam = asSpectator ? '&spectator=true' : '';
-    const wsUrl = `wss://wcwnyvoezudyxiayyzek.supabase.co/functions/v1/battle-websocket?roomId=${roomId}&userId=${user.id}${spectatorParam}`;
+    const wsBase = supabaseUrl.replace(/^http/, 'ws');
+    const wsUrl = `${wsBase}/functions/v1/battle-websocket?roomId=${encodeURIComponent(roomId)}${spectatorParam}&access_token=${encodeURIComponent(accessToken)}`;
     
     try {
       const ws = new WebSocket(wsUrl);
@@ -212,6 +249,12 @@ export const useBattleWebSocket = (): BattleWebSocketHook => {
           lastDisconnectedAt: Date.now()
         }));
         
+        // Auth/room permission failures are terminal; do not retry.
+        if (event.code === 4001 || event.code === 4003 || event.code === 4004 || event.code === 4401) {
+          currentRoomId.current = null;
+          return;
+        }
+
         // 自动重连逻辑
         if (reconnectAttempts.current < MAX_RECONNECT_ATTEMPTS && currentRoomId.current) {
           const delay = RECONNECT_BASE_DELAY * Math.pow(2, reconnectAttempts.current);
