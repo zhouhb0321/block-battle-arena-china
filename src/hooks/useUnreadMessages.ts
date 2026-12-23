@@ -44,50 +44,53 @@ export const useUnreadMessages = () => {
 
   // Realtime subscription for new messages
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id || user.isGuest) return;
 
-    const channel = supabase
-      .channel(`unread_messages_${user.id}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'private_messages',
-          filter: `receiver_id=eq.${user.id}`,
-        },
-        (payload) => {
-          const newMsg = payload.new as { sender_id: string; is_read: boolean };
-          if (!newMsg.is_read) {
-            setUnreadCounts(prev => ({
-              total: prev.total + 1,
-              byFriend: {
-                ...prev.byFriend,
-                [newMsg.sender_id]: (prev.byFriend[newMsg.sender_id] || 0) + 1,
-              },
-            }));
+    const channel = supabase.channel(`unread_messages_${user.id}_${Date.now()}`);
+    try {
+      channel
+        .on(
+          'postgres_changes',
+          {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'private_messages',
+            filter: `receiver_id=eq.${user.id}`,
+          },
+          (payload) => {
+            const newMsg = payload.new as { sender_id: string; is_read: boolean };
+            if (!newMsg.is_read) {
+              setUnreadCounts(prev => ({
+                total: prev.total + 1,
+                byFriend: {
+                  ...prev.byFriend,
+                  [newMsg.sender_id]: (prev.byFriend[newMsg.sender_id] || 0) + 1,
+                },
+              }));
+            }
           }
-        }
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'private_messages',
-          filter: `receiver_id=eq.${user.id}`,
-        },
-        () => {
-          // Re-fetch on updates (mark as read)
-          fetchUnreadCounts();
-        }
-      )
-      .subscribe();
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: 'UPDATE',
+            schema: 'public',
+            table: 'private_messages',
+            filter: `receiver_id=eq.${user.id}`,
+          },
+          () => {
+            fetchUnreadCounts();
+          }
+        )
+        .subscribe();
+    } catch (err) {
+      console.error('Failed to subscribe unread messages:', err);
+    }
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [user?.id, fetchUnreadCounts]);
+  }, [user?.id, user?.isGuest, fetchUnreadCounts]);
 
   const markAsRead = useCallback(async (friendId: string) => {
     if (!user?.id) return;

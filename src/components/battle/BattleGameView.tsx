@@ -6,6 +6,7 @@ import { useGameLogic } from '@/hooks/useGameLogic';
 import { useKeyboardControls } from '@/hooks/useKeyboardControls';
 import { useUserSettings } from '@/hooks/useUserSettings';
 import { calculateAttack } from '@/utils/garbageSystem';
+import { cancelAttack } from '@/battle/formats';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -142,6 +143,7 @@ const BattleGameView: React.FC<BattleGameViewProps> = ({ roomId, onExit, onMatch
   const roundActiveRef = useRef(false);
   const gameOverSentRef = useRef(false);
   const pendingGarbageRef = useRef(0);
+  const attackSentRef = useRef(0);
   // useState/useCallback objects change on every render; without this guard a
   // single broadcast message would be replayed for every re-render.
   const lastHandledMessageRef = useRef<BattleWebSocketMessage | null>(null);
@@ -169,9 +171,15 @@ const BattleGameView: React.FC<BattleGameViewProps> = ({ roomId, onExit, onMatch
           attackData.combo
         ) * multiplier
       );
-      if (attackLines > 0 && isConnected) {
-        sendMessage({ type: 'attack', data: { lines: attackLines, attackType: 'line_clear' } });
-        toast.success(`${t('battle.attack_sent')} ${attackLines} ${t('battle.lines_attack')}!`, { duration: 1500 });
+      if (attackLines > 0) {
+        const cancelled = cancelAttack(pendingGarbageRef.current, attackLines);
+        pendingGarbageRef.current = cancelled.pending;
+        setPendingGarbage(cancelled.pending);
+        if (cancelled.send > 0 && isConnected) {
+          attackSentRef.current += cancelled.send;
+          sendMessage({ type: 'attack', data: { lines: cancelled.send, attackType: 'line_clear' } });
+          toast.success(`${t('battle.attack_sent')} ${cancelled.send} ${t('battle.lines_attack')}!`, { duration: 1500 });
+        }
       }
     }
   });
@@ -257,6 +265,7 @@ const BattleGameView: React.FC<BattleGameViewProps> = ({ roomId, onExit, onMatch
     setFinalWinner(null);
     setPendingGarbage(0);
     pendingGarbageRef.current = 0;
+    attackSentRef.current = 0;
     setCurrentMatch(round || 1);
     // Start the round paused: the server controls when play begins, and the
     // round clock only starts on the transition to 'playing'.
@@ -518,7 +527,7 @@ const BattleGameView: React.FC<BattleGameViewProps> = ({ roomId, onExit, onMatch
           lines: gameLogic.lines,
           level: gameLogic.level,
           duration: Math.round(gameLogic.time * 1000),
-          attackSent: 0,
+          attackSent: attackSentRef.current,
           attackReceived: pendingGarbageRef.current,
         }
       });

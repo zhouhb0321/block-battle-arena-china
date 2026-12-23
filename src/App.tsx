@@ -1,42 +1,73 @@
-import { Component, lazy, Suspense, type ReactNode } from 'react';
-import { BrowserRouter, useLocation } from 'react-router-dom';
-import Arena from './arena/Arena';
 
-// Only the classic lobby, account callbacks and replay links require Supabase.
-const ClassicApp = lazy(() => import('./ClassicApp'));
-const configured = Boolean(import.meta.env.VITE_SUPABASE_URL &&
-  (import.meta.env.VITE_SUPABASE_ANON_KEY ?? import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY));
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { lazy, Suspense } from "react";
+import { AuthProvider } from "@/contexts/AuthContext";
+import { LanguageProvider } from "@/contexts/LanguageContext";
+import { GameProvider } from "@/contexts/GameContext";
+import { ThemeProvider } from "@/contexts/ThemeContext";
+import { GameRecordingProvider } from "@/contexts/GameRecordingContext";
+import { ReplayDiagnosticsProvider } from "@/contexts/ReplayDiagnosticsContext";
+import { MusicProvider } from "@/contexts/MusicContext";
+import { FloatingMusicControl } from "@/components/FloatingMusicControl";
+import Index from "./pages/Index";
 
-function Unavailable() {
-  return <div className="arena">
-    <main className="arena-wrap"><section className="arena-page arena-box">
-      <h1>经典大厅暂不可用</h1>
-      <p>{configured ? '载入失败，请检查网络后刷新。' : '此版本未配置账号、房间和回放服务。'}你仍可以参加本机比赛。</p>
-      <a className="arena-btn primary" href="/">返回赛事大厅</a>
-    </section></main>
-  </div>;
+// Route-level code splitting: these views pull in large replay/auth machinery
+// that the home screen does not need at boot.
+const NotFound = lazy(() => import("./pages/NotFound"));
+const ResetPassword = lazy(() => import("./pages/ResetPassword"));
+const ReplayPage = lazy(() => import("./pages/ReplayPage"));
+import AuthErrorBoundary from "@/components/AuthErrorBoundary";
+import { useSessionTimeout } from "@/hooks/useSessionTimeout";
+import "@/utils/securityHeaders";
+
+const queryClient = new QueryClient();
+
+// Component to handle session timeout inside AuthProvider
+const SessionManager = () => {
+  useSessionTimeout();
+  return null;
+};
+
+function App() {
+  
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <TooltipProvider>
+          <AuthErrorBoundary>
+            <AuthProvider>
+              <MusicProvider>
+                <ReplayDiagnosticsProvider>
+                  <GameRecordingProvider>
+                    <SessionManager />
+                    <LanguageProvider>
+                      <GameProvider>
+                        <Toaster />
+                        <FloatingMusicControl />
+                        <BrowserRouter>
+                          <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-muted-foreground">Loading...</div>}>
+                            <Routes>
+                              <Route path="/" element={<Index />} />
+                              <Route path="/reset-password" element={<ResetPassword />} />
+                              <Route path="/replay/:id" element={<ReplayPage />} />
+                              <Route path="*" element={<NotFound />} />
+                            </Routes>
+                          </Suspense>
+                        </BrowserRouter>
+                      </GameProvider>
+                    </LanguageProvider>
+                  </GameRecordingProvider>
+                </ReplayDiagnosticsProvider>
+              </MusicProvider>
+            </AuthProvider>
+          </AuthErrorBoundary>
+        </TooltipProvider>
+      </ThemeProvider>
+    </QueryClientProvider>
+  );
 }
 
-class ClassicBoundary extends Component<{ children: ReactNode }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  render() { return this.state.failed ? <Unavailable/> : this.props.children; }
-}
-
-function Entry() {
-  const { pathname, search, hash, state } = useLocation();
-  const query = new URLSearchParams(search);
-  const classicLink = state?.requireAuth || ['room', 'code', 'error', 'token_hash'].some(key => query.has(key))
-    || /(?:#|&)(?:access_token|error)=/.test(hash);
-  if (pathname === '/' && !classicLink) return <Arena classicAvailable={configured}/>;
-  if (!configured) return <Unavailable/>;
-  return <ClassicBoundary>
-    <Suspense fallback={<div className="arena grid place-items-center">正在载入经典大厅…</div>}>
-      <ClassicApp/>
-    </Suspense>
-  </ClassicBoundary>;
-}
-
-export default function App() {
-  return <BrowserRouter><Entry/></BrowserRouter>;
-}
+export default App;

@@ -53,7 +53,7 @@ const Index = () => {
     if (state?.requireAuth && !isAuthenticated) {
       setShowAuthModal(true);
       toast.info(t('auth.loginRequiredForPage') || '该页面需要登录后访问');
-      navigate('/classic', { replace: true, state: {} });
+      navigate(location.pathname, { replace: true, state: {} });
     }
   }, [location, isAuthenticated, navigate, t]);
 
@@ -85,7 +85,7 @@ const Index = () => {
     if (roomCode) {
       console.log('[Index] 检测到房间号参数:', roomCode);
       // 清除 URL 参数（避免刷新时重复处理）
-      window.history.replaceState(window.history.state, document.title, '/classic');
+      window.history.replaceState({}, document.title, window.location.pathname);
       
       if (isAuthenticated) {
         // 已登录，尝试加入房间
@@ -129,9 +129,18 @@ const Index = () => {
     }
   };
 
+  // 调试管理员状态
+  useEffect(() => {
+    console.log('Index页面用户状态更新:', { 
+      user: user?.email, 
+      isAdmin: user?.isAdmin, 
+      isAuthenticated 
+    });
+  }, [user, isAuthenticated]);
+
   // Reset to main menu when user logs out
   useEffect(() => {
-    if (!isAuthenticated && !['home', 'game', 'settings', 'leaderboard'].includes(currentView)) {
+    if (!isAuthenticated && !['home', 'game', 'settings', 'leaderboard', 'practice', 'ai-battle'].includes(currentView)) {
       setCurrentView('home');
     }
   }, [isAuthenticated, currentView]);
@@ -150,7 +159,7 @@ const Index = () => {
     
     // Gated features (login required): AI/Practice, Replays, Friends/Chat (in UserMenu),
     // Ranked / Online battle / Battle history / Admin. Settings & single-player & leaderboard are open to guests.
-    const gatedViews: ViewType[] = ['replays', 'ranked', 'ranked-game', 'admin', 'multiplayer', 'practice', 'ai-battle', 'battle-history', 'battle-lobby', 'battle-game', 'team-battle'];
+    const gatedViews: ViewType[] = ['replays', 'ranked', 'ranked-game', 'admin', 'multiplayer', 'battle-history', 'battle-lobby', 'battle-game', 'team-battle'];
     if (!isAuthenticated && gatedViews.includes(view)) {
       setShowAuthModal(true);
       return;
@@ -271,7 +280,7 @@ const Index = () => {
           />
         );
       case 'ai-battle':
-        return <AIBattleGame difficulty={(window as any).aiBattleOptions?.botDifficulty || 'medium'} onBack={handleBackToMenu} />;
+        return <AIBattleGame difficulty={(window as any).aiBattleOptions?.botDifficulty || 'medium'} format={(window as any).aiBattleOptions?.format || 'duel'} onBack={handleBackToMenu} />;
       case 'settings':
         return (
           <SettingsMenu 
@@ -306,12 +315,9 @@ const Index = () => {
       case 'home':
       default:
         return (
-          <div className="space-y-8 animate-fade-in">
-            <a href="/" className="inline-flex items-center gap-2 text-primary hover:underline">
-              <ArrowLeft size={18}/>返回赛事大厅
-            </a>
+          <div className="space-y-12 animate-fade-in">
             {/* Hero Section */}
-            <div className="text-center space-y-6 py-4">
+            <div className="text-center space-y-6 py-12">
               <h1 className="text-5xl md:text-7xl font-bold bg-game-gradient-primary bg-clip-text text-transparent">
                 {t('game.title')}
               </h1>
@@ -338,13 +344,14 @@ const Index = () => {
                 className="bg-game-gradient-primary hover:opacity-90 text-white px-8 py-4 text-lg font-medium rounded-xl shadow-lg hover:shadow-xl transition-all duration-300"
               >
                 <Play className="w-6 h-6 mr-3" />
-                {t('game.play')}
+                {isAuthenticated ? t('game.play') : '游客开始单机'}
               </Button>
               
               <Button 
                 size="lg"
                 variant="outline"
                 onClick={() => handleViewChange('multiplayer')}
+                disabled={!isAuthenticated}
                 className="border-2 border-primary px-8 py-4 text-lg font-medium rounded-xl hover:bg-primary hover:text-primary-foreground transition-all duration-300"
               >
                 <Users className="w-6 h-6 mr-3" />
@@ -375,6 +382,31 @@ const Index = () => {
                   </Button>
                 </>
               )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 max-w-6xl mx-auto">
+              {[
+                { format: 'duel', title: '攻防对决', desc: '三局两胜，消行攻击对手' },
+                { format: 'sprint', title: '竞速对决', desc: '同一序列，先消 20 行' },
+                { format: 'score', title: '限时积分对决', desc: '90 秒比分数' },
+                { format: 'tour', title: '三项巡回', desc: '三项连战，先胜两场' },
+              ].map((item) => (
+                <Card
+                  key={item.format}
+                  className="cursor-pointer border bg-card/70 hover:shadow-lg"
+                  onClick={async () => {
+                    if (!isAuthenticated) await loginAsGuest();
+                    (window as any).aiBattleOptions = { botDifficulty: 'medium', format: item.format };
+                    setCurrentView('ai-battle');
+                  }}
+                >
+                  <CardContent className="p-5 space-y-2">
+                    <h3 className="text-lg font-bold">{item.title}</h3>
+                    <p className="text-sm text-muted-foreground">{item.desc}</p>
+                    <p className="text-xs text-muted-foreground">本机陪练，可立即试玩</p>
+                  </CardContent>
+                </Card>
+              ))}
             </div>
 
             {/* Game Modes Grid */}
@@ -460,8 +492,53 @@ const Index = () => {
               </Card>
             </div>
 
+            {/* Platform Features */}
+            <div className="bg-card/30 backdrop-blur-sm rounded-3xl p-8 md:p-12 border border-border/50">
+              <h2 className="text-3xl md:text-4xl font-bold text-center mb-8 bg-game-gradient-primary bg-clip-text text-transparent">
+                现有对战能力
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+                <div className="text-center space-y-4">
+                  <div className="w-16 h-16 mx-auto bg-game-blue/10 rounded-full flex items-center justify-center">
+                    <Trophy className="w-8 h-8 text-game-blue" />
+                  </div>
+                  <h3 className="text-xl font-semibold">落块攻防</h3>
+                  <p className="text-muted-foreground">沿用现有棋盘、旋转、Hold 与垃圾行规则</p>
+                </div>
+                <div className="text-center space-y-4">
+                  <div className="w-16 h-16 mx-auto bg-game-orange/10 rounded-full flex items-center justify-center">
+                    <Users className="w-8 h-8 text-game-orange" />
+                  </div>
+                  <h3 className="text-xl font-semibold">房间与排位</h3>
+                  <p className="text-muted-foreground">联机入口仍在，需登录并连接现有对战服务</p>
+                </div>
+                <div className="text-center space-y-4">
+                  <div className="w-16 h-16 mx-auto bg-game-green/10 rounded-full flex items-center justify-center">
+                    <Play className="w-8 h-8 text-game-green" />
+                  </div>
+                  <h3 className="text-xl font-semibold">回放系统</h3>
+                  <p className="text-muted-foreground">原有回放录制与播放入口保持不变</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Ready to Start */}
+            <div className="text-center space-y-6 py-8">
+              <h2 className="text-2xl md:text-3xl font-bold">先打一局本机对战</h2>
+              <p className="text-lg text-muted-foreground">游客可直接挑战本机陪练。线上房间和排位需要登录，且取决于后端是否可用。</p>
+              {!isAuthenticated && (
+                <Button 
+                  size="lg"
+                  onClick={() => setShowAuthModal(true)}
+                  className="bg-game-gradient-primary hover:opacity-90 text-white px-10 py-4 text-lg font-medium rounded-xl shadow-lg hover:shadow-xl transition-all duration-300"
+                >
+                  登录后使用联机功能
+                </Button>
+              )}
+            </div>
+
             {/* Ad Space */}
-            <div className="hidden md:flex justify-center">
+            <div className="flex justify-center">
               <AdSpace position="bottom" width={728} height={90} />
             </div>
           </div>

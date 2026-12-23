@@ -1,24 +1,70 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import OneVsOneGameArea from './OneVsOneGameArea';
+import MobileControls from '@/components/MobileControls';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { useGameLogic } from '@/hooks/useGameLogic';
 import { useKeyboardControls } from '@/hooks/useKeyboardControls';
 import { useUserSettings } from '@/hooks/useUserSettings';
 import { useAuth } from '@/contexts/AuthContext';
-import { useLanguage } from '@/contexts/LanguageContext';
 import { findBestPlacementWithHold, getAIThinkTime, getAIActionStep } from '@/utils/aiEngine';
-import type { GameSettings } from '@/utils/gameTypes';
+import { calculateAttack } from '@/utils/garbageSystem';
+import { buildPieceSequence } from '@/utils/pieceGeneration';
+import {
+  battleFormatInfo,
+  cancelAttack,
+  decideLeg,
+  seriesOver,
+  tourLegs,
+  type BattleFormat,
+  type BattleLeg,
+} from '@/battle/formats';
+import type { GameMode, GameSettings } from '@/utils/gameTypes';
 
 interface AIBattleGameProps {
   difficulty: 'easy' | 'medium' | 'hard' | 'expert';
+  format?: BattleFormat;
   onBack: () => void;
 }
 
-export const AIBattleGame: React.FC<AIBattleGameProps> = ({ difficulty, onBack }) => {
+const difficultyLabel = { easy: '简单', medium: '普通', hard: '困难', expert: '专家' };
+
+function legMode(leg: BattleLeg): GameMode {
+  const info = battleFormatInfo[leg];
+  return {
+    id: `local-${leg}`,
+    displayName: info.name,
+    description: info.rule,
+    isTimeAttack: info.timeLimit > 0,
+    timeLimit: info.timeLimit || undefined,
+    targetLines: info.targetLines || undefined,
+  };
+}
+
+export const AIBattleGame: React.FC<AIBattleGameProps> = ({ difficulty, format = 'duel', onBack }) => {
   const { user } = useAuth();
-  const { t } = useLanguage();
   const { settings } = useUserSettings();
+  const isMobile = useIsMobile();
   const [gameStarted, setGameStarted] = useState(false);
+  const [legIndex, setLegIndex] = useState(0);
+  const [round, setRound] = useState(1);
+  const [playerWins, setPlayerWins] = useState(0);
+  const [aiWins, setAiWins] = useState(0);
+  const [tourWins, setTourWins] = useState({ player: 0, ai: 0 });
+  const [resultText, setResultText] = useState('');
+  const [pendingPlayer, setPendingPlayer] = useState(0);
+  const [pendingAI, setPendingAI] = useState(0);
+  const pendingPlayerRef = useRef(0);
+  const pendingAIRef = useRef(0);
+  const settledRef = useRef(false);
+  const [sequence, setSequence] = useState<string[]>([]);
+  const startAfterSequence = useRef(false);
+  const seedRef = useRef('');
+
+  const legs = format === 'tour' ? tourLegs : [format];
+  const leg = legs[Math.min(legIndex, legs.length - 1)];
+  const info = battleFormatInfo[leg];
+  const seriesNeed = format === 'tour' ? 1 : info.winsNeeded;
 
   const gameSettings: GameSettings = useMemo(() => ({
     das: settings.das,
@@ -35,23 +81,46 @@ export const AIBattleGame: React.FC<AIBattleGameProps> = ({ difficulty, onBack }
     enableWallpaper: settings.enableWallpaper,
     undoSteps: settings.undoSteps,
     wallpaperChangeInterval: settings.wallpaperChangeInterval,
-  }), [settings.das, settings.arr, settings.sdf, settings.dcd, settings.controls, settings.enableGhost, settings.enableSound, settings.masterVolume, settings.backgroundMusic, settings.musicVolume, settings.ghostOpacity, settings.enableWallpaper, settings.undoSteps, settings.wallpaperChangeInterval]);
+  }), [settings]);
 
-  // Player game logic
+  const sendAttack = (from: 'player' | 'ai', attackData: { linesCleared: number; isTSpin: boolean; isB2B: boolean; combo: number }) => {
+    if (!info.garbage || !gameStarted || resultText) return;
+    const attack = calculateAttack(attackData.linesCleared, attackData.isTSpin, attackData.isB2B, attackData.combo);
+    if (attack <= 0) return;
+    if (from === 'player') {
+      const cancelled = cancelAttack(pendingPlayerRef.current, attack);
+      pendingPlayerRef.current = cancelled.pending;
+      setPendingPlayer(cancelled.pending);
+      if (cancelled.send > 0) {
+        pendingAIRef.current += cancelled.send;
+        setPendingAI(pendingAIRef.current);
+      }
+    } else {
+      const cancelled = cancelAttack(pendingAIRef.current, attack);
+      pendingAIRef.current = cancelled.pending;
+      setPendingAI(cancelled.pending);
+      if (cancelled.send > 0) {
+        pendingPlayerRef.current += cancelled.send;
+        setPendingPlayer(pendingPlayerRef.current);
+      }
+    }
+  };
+
   const playerGameLogic = useGameLogic({
-    gameMode: { id: 'endless', name: 'AI Battle' } as any,
-    preGeneratedPieceTypes: []
+    gameMode: legMode(leg),
+    preGeneratedPieceTypes: sequence,
+    onAttack: (attackData) => sendAttack('player', attackData),
   });
-
-  // AI game logic
   const aiGameLogic = useGameLogic({
-    gameMode: { id: 'endless', name: 'AI Battle' } as any,
-    preGeneratedPieceTypes: []
+    gameMode: legMode(leg),
+    preGeneratedPieceTypes: sequence,
+    onAttack: (attackData) => sendAttack('ai', attackData),
   });
 
-  // ---- Stable callbacks via ref ----
   const playerLogicRef = useRef(playerGameLogic);
+  const aiLogicRef = useRef(aiGameLogic);
   useEffect(() => { playerLogicRef.current = playerGameLogic; });
+  useEffect(() => { aiLogicRef.current = aiGameLogic; });
 
   const stableMoveLeft = useCallback(() => playerLogicRef.current.movePiece(-1, 0), []);
   const stableMoveRight = useCallback(() => playerLogicRef.current.movePiece(1, 0), []);
@@ -69,7 +138,7 @@ export const AIBattleGame: React.FC<AIBattleGameProps> = ({ difficulty, onBack }
 
   const { processHeldKeys } = useKeyboardControls({
     gameSettings,
-    gameOver: playerGameLogic.gameOver,
+    gameOver: playerGameLogic.gameOver || Boolean(resultText),
     paused: playerGameLogic.isPaused || !gameStarted,
     onMoveLeft: stableMoveLeft,
     onMoveRight: stableMoveRight,
@@ -84,9 +153,8 @@ export const AIBattleGame: React.FC<AIBattleGameProps> = ({ difficulty, onBack }
     onInstantSoftDrop: stableInstantSoftDrop,
   });
 
-  // rAF loop for DAS/ARR
   useEffect(() => {
-    if (!gameStarted || playerGameLogic.gameOver) return;
+    if (!gameStarted || playerGameLogic.gameOver || resultText) return;
     let animId: number;
     const tick = (ts: number) => {
       processHeldKeys(ts);
@@ -94,53 +162,36 @@ export const AIBattleGame: React.FC<AIBattleGameProps> = ({ difficulty, onBack }
     };
     animId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(animId);
-  }, [gameStarted, playerGameLogic.gameOver, processHeldKeys]);
-
-  // ---- AI two-phase state machine ----
-  const aiLogicRef = useRef(aiGameLogic);
-  useEffect(() => { aiLogicRef.current = aiGameLogic; });
+  }, [gameStarted, playerGameLogic.gameOver, processHeldKeys, resultText]);
 
   const aiTargetRef = useRef<{ rotation: number; x: number; shouldHold: boolean } | null>(null);
   const aiPhaseRef = useRef<'thinking' | 'holding' | 'rotating' | 'moving' | 'dropping'>('thinking');
-  const aiLastPieceIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!gameStarted || aiGameLogic.gameOver) return;
-
+    if (!gameStarted || aiGameLogic.gameOver || resultText) return;
     const thinkTime = getAIThinkTime(difficulty);
     const actionStep = getAIActionStep(difficulty);
-
-    let thinkTimer: NodeJS.Timeout | null = null;
-    let actionTimer: NodeJS.Timeout | null = null;
+    let thinkTimer: ReturnType<typeof setTimeout> | null = null;
+    let actionTimer: ReturnType<typeof setInterval> | null = null;
 
     const startThinking = () => {
       thinkTimer = setTimeout(() => {
         const logic = aiLogicRef.current;
         const piece = logic.currentPiece;
-        if (!piece) {
+        const pieceType = piece?.type?.type || piece?.type?.name;
+        if (!piece || !pieceType) {
           startThinking();
           return;
         }
-
-        const pieceType = piece.type?.type || piece.type?.name;
-        if (!pieceType) {
-          startThinking();
-          return;
-        }
-
         const holdType = logic.holdPiece?.type?.type || logic.holdPiece?.type?.name || null;
-        const nextPiece = logic.nextPieces?.[0];
-        const nextType = nextPiece?.type?.type ?? nextPiece?.type?.name ?? null;
-
+        const nextType = logic.nextPieces?.[0]?.type?.type ?? logic.nextPieces?.[0]?.type?.name ?? null;
         const best = findBestPlacementWithHold(logic.board, pieceType, holdType, nextType, difficulty);
         if (!best) {
-          // Mistake: just drop
           logic.hardDrop();
           aiPhaseRef.current = 'thinking';
           startThinking();
           return;
         }
-
         aiTargetRef.current = { rotation: best.targetRotation, x: best.targetX, shouldHold: best.shouldHold };
         aiPhaseRef.current = best.shouldHold ? 'holding' : 'rotating';
         startExecuting();
@@ -151,47 +202,35 @@ export const AIBattleGame: React.FC<AIBattleGameProps> = ({ difficulty, onBack }
       actionTimer = setInterval(() => {
         const logic = aiLogicRef.current;
         const piece = logic.currentPiece;
-        if (!piece) return;
-
         const target = aiTargetRef.current;
-        if (!target) {
-          clearInterval(actionTimer!);
+        if (!piece || !target) {
+          if (actionTimer) clearInterval(actionTimer);
           aiPhaseRef.current = 'thinking';
           startThinking();
           return;
         }
-
         if (aiPhaseRef.current === 'holding') {
           logic.holdCurrentPiece();
           aiPhaseRef.current = 'rotating';
           return;
         }
-
         if (aiPhaseRef.current === 'rotating') {
-          const currentRot = piece.rotation || 0;
-          if (currentRot !== target.rotation) {
+          if ((piece.rotation || 0) !== target.rotation) {
             logic.rotatePieceClockwise();
             return;
           }
           aiPhaseRef.current = 'moving';
         }
-
         if (aiPhaseRef.current === 'moving') {
-          if (piece.x < target.x) {
-            logic.movePiece(1, 0);
-            return;
-          } else if (piece.x > target.x) {
-            logic.movePiece(-1, 0);
-            return;
-          }
+          if (piece.x < target.x) { logic.movePiece(1, 0); return; }
+          if (piece.x > target.x) { logic.movePiece(-1, 0); return; }
           aiPhaseRef.current = 'dropping';
         }
-
         if (aiPhaseRef.current === 'dropping') {
           logic.hardDrop();
           aiTargetRef.current = null;
           aiPhaseRef.current = 'thinking';
-          clearInterval(actionTimer!);
+          if (actionTimer) clearInterval(actionTimer);
           startThinking();
         }
       }, actionStep);
@@ -199,99 +238,235 @@ export const AIBattleGame: React.FC<AIBattleGameProps> = ({ difficulty, onBack }
 
     aiPhaseRef.current = 'thinking';
     startThinking();
-
     return () => {
       if (thinkTimer) clearTimeout(thinkTimer);
       if (actionTimer) clearInterval(actionTimer);
     };
-  }, [gameStarted, aiGameLogic.gameOver, difficulty]);
+  }, [gameStarted, aiGameLogic.gameOver, difficulty, resultText, leg, round]);
 
-  const handleStart = () => {
-    playerGameLogic.startGame();
-    aiGameLogic.startGame();
-    aiPhaseRef.current = 'thinking';
-    aiTargetRef.current = null;
+  useEffect(() => {
+    if (!gameStarted || resultText || !info.garbage) return;
+    if (pendingPlayer > 0 && !playerGameLogic.gameOver) {
+      const applied = playerGameLogic.applyGarbage(pendingPlayer);
+      if (applied > 0) {
+        pendingPlayerRef.current = Math.max(0, pendingPlayerRef.current - applied);
+        setPendingPlayer(pendingPlayerRef.current);
+      }
+    }
+    if (pendingAI > 0 && !aiGameLogic.gameOver) {
+      const applied = aiGameLogic.applyGarbage(pendingAI);
+      if (applied > 0) {
+        pendingAIRef.current = Math.max(0, pendingAIRef.current - applied);
+        setPendingAI(pendingAIRef.current);
+      }
+    }
+  }, [gameStarted, resultText, info.garbage, pendingPlayer, pendingAI]);
+
+  const startLeg = (nextLegIndex = legIndex, nextRound = round) => {
+    const seed = `local-${format}-${nextLegIndex}-${nextRound}-${Date.now()}`;
+    seedRef.current = seed;
+    startAfterSequence.current = true;
+    settledRef.current = false;
+    pendingPlayerRef.current = 0;
+    pendingAIRef.current = 0;
+    setPendingPlayer(0);
+    setPendingAI(0);
+    setResultText('');
+    setSequence(buildPieceSequence(seed));
+  };
+
+  useEffect(() => {
+    if (!startAfterSequence.current || sequence.length < 7) return;
+    startAfterSequence.current = false;
+    playerLogicRef.current.startGame(seedRef.current, { skipCountdown: true });
+    aiLogicRef.current.startGame(seedRef.current, { skipCountdown: true });
     setGameStarted(true);
+  }, [sequence]);
+
+  const finishLeg = (winner: 'player' | 'opponent' | 'draw') => {
+    if (settledRef.current) return;
+    settledRef.current = true;
+    playerGameLogic.pauseGame();
+    aiGameLogic.pauseGame();
+    const nextPlayerWins = playerWins + (winner === 'player' ? 1 : 0);
+    const nextAiWins = aiWins + (winner === 'opponent' ? 1 : 0);
+    setPlayerWins(nextPlayerWins);
+    setAiWins(nextAiWins);
+
+    if (format !== 'tour') {
+      if (!seriesOver(nextPlayerWins, nextAiWins, seriesNeed) && winner !== 'draw') {
+        setResultText(`${winner === 'player' ? '你拿下这一局' : '陪练拿下这一局'} · ${nextPlayerWins} : ${nextAiWins}`);
+      } else if (winner === 'draw' && !seriesOver(nextPlayerWins, nextAiWins, seriesNeed)) {
+        setResultText(`本局平局 · ${nextPlayerWins} : ${nextAiWins}`);
+      } else {
+        setResultText(nextPlayerWins > nextAiWins ? `你赢得${battleFormatInfo[format].name}` : nextAiWins > nextPlayerWins ? `陪练赢得${battleFormatInfo[format].name}` : '本场平局');
+      }
+      return;
+    }
+
+    const tourPlayer = tourWins.player + (winner === 'player' ? 1 : 0);
+    const tourAi = tourWins.ai + (winner === 'opponent' ? 1 : 0);
+    setTourWins({ player: tourPlayer, ai: tourAi });
+    if (seriesOver(tourPlayer, tourAi, 2) || legIndex >= legs.length - 1) {
+      setResultText(tourPlayer > tourAi ? '你赢得三项巡回' : tourAi > tourPlayer ? '陪练赢得三项巡回' : '三项巡回平局');
+    } else {
+      setResultText(`${winner === 'player' ? '你拿下' : winner === 'opponent' ? '陪练拿下' : '战平'}${info.name} · 巡回 ${tourPlayer} : ${tourAi}`);
+    }
   };
 
-  const getDifficultyLabel = (diff: string) => {
-    const key = `ai_battle.difficulty_${diff}`;
-    const translated = t(key);
-    return translated !== key ? translated : diff;
+  useEffect(() => {
+    if (!gameStarted || resultText || settledRef.current) return;
+    const winner = decideLeg(leg, {
+      gameOver: playerGameLogic.gameOver,
+      lines: playerGameLogic.lines,
+      score: playerGameLogic.score,
+      time: playerGameLogic.time,
+    }, {
+      gameOver: aiGameLogic.gameOver,
+      lines: aiGameLogic.lines,
+      score: aiGameLogic.score,
+      time: aiGameLogic.time,
+    });
+    if (winner) finishLeg(winner);
+  }, [gameStarted, resultText, leg, playerGameLogic.gameOver, playerGameLogic.lines, playerGameLogic.score, playerGameLogic.time, aiGameLogic.gameOver, aiGameLogic.lines, aiGameLogic.score, aiGameLogic.time]);
+
+  const continueMatch = () => {
+    if (format === 'tour') {
+      if (seriesOver(tourWins.player, tourWins.ai, 2) || legIndex >= legs.length - 1) {
+        setLegIndex(0);
+        setTourWins({ player: 0, ai: 0 });
+        setPlayerWins(0);
+        setAiWins(0);
+        setRound(1);
+        startLeg(0, 1);
+        return;
+      }
+      const next = legIndex + 1;
+      setLegIndex(next);
+      setPlayerWins(0);
+      setAiWins(0);
+      setRound(1);
+      startLeg(next, 1);
+      return;
+    }
+    if (seriesOver(playerWins, aiWins, seriesNeed)) {
+      setPlayerWins(0);
+      setAiWins(0);
+      setRound(1);
+      startLeg(legIndex, 1);
+      return;
+    }
+    const nextRound = round + 1;
+    setRound(nextRound);
+    startLeg(legIndex, nextRound);
   };
+
+  const boardState = (logic: typeof playerGameLogic) => ({
+    board: logic.board,
+    currentPiece: logic.currentPiece,
+    nextPieces: logic.nextPieces,
+    holdPiece: logic.holdPiece,
+    canHold: logic.canHold,
+    isHolding: false,
+    score: logic.score,
+    lines: logic.lines,
+    level: logic.level,
+    gameOver: logic.gameOver,
+    paused: logic.isPaused,
+    pps: logic.pps,
+    apm: logic.apm,
+    combo: logic.comboCount,
+    b2b: logic.isB2B,
+    pieces: 0,
+    attack: 0,
+    startTime: null,
+    endTime: null,
+    ghostPiece: logic.ghostPiece,
+    clearingLines: [],
+    achievements: [],
+  });
 
   return (
     <div className="h-full flex flex-col">
-      <div className="flex items-center justify-between p-4 bg-card border-b">
-        <Button variant="outline" onClick={onBack}>
-          ← {t('ai_battle.back') !== 'ai_battle.back' ? t('ai_battle.back') : 'Back'}
-        </Button>
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-card border-b">
+        <Button variant="outline" onClick={onBack}>返回大厅</Button>
         <div className="text-center">
-          <h2 className="text-xl font-bold">
-            {t('ai_battle.title') !== 'ai_battle.title' ? t('ai_battle.title') : 'AI Battle Practice'}
-          </h2>
+          <h2 className="text-xl font-bold">{battleFormatInfo[format].name}</h2>
           <p className="text-sm text-muted-foreground">
-            {t('ai_battle.difficulty_label') !== 'ai_battle.difficulty_label' ? t('ai_battle.difficulty_label') : 'Difficulty'}: {getDifficultyLabel(difficulty)}
+            本机陪练 · {difficultyLabel[difficulty]} · {info.name}
+            {format === 'duel' ? ` · 第 ${round} 局 · ${playerWins} : ${aiWins}` : ''}
+            {format === 'tour' ? ` · 巡回 ${tourWins.player} : ${tourWins.ai}` : ''}
           </p>
         </div>
         {!gameStarted ? (
-          <Button onClick={handleStart} className="bg-green-500 hover:bg-green-600">
-            {t('ai_battle.start') !== 'ai_battle.start' ? t('ai_battle.start') : 'Start Game'}
-          </Button>
+          <Button onClick={() => startLeg(0, 1)}>开始对战</Button>
         ) : (
-          <Button onClick={onBack} variant="outline">
-            {t('ai_battle.end') !== 'ai_battle.end' ? t('ai_battle.end') : 'End Game'}
-          </Button>
+          <Button onClick={onBack} variant="outline">结束对战</Button>
         )}
       </div>
 
-      <div className="flex-1 overflow-hidden">
-        <OneVsOneGameArea
-          player1State={{
-            board: playerGameLogic.board,
-            currentPiece: playerGameLogic.currentPiece,
-            nextPieces: playerGameLogic.nextPieces,
-            holdPiece: playerGameLogic.holdPiece,
-            canHold: playerGameLogic.canHold,
-            isHolding: false,
-            score: playerGameLogic.score,
-            lines: playerGameLogic.lines,
-            level: playerGameLogic.level,
-            gameOver: playerGameLogic.gameOver,
-            paused: playerGameLogic.isPaused,
-            pps: playerGameLogic.pps,
-            apm: playerGameLogic.apm,
-            combo: playerGameLogic.comboCount,
-            b2b: playerGameLogic.isB2B,
-            pieces: 0, attack: 0, startTime: null, endTime: null,
-            ghostPiece: playerGameLogic.ghostPiece,
-            clearingLines: [], achievements: []
-          }}
-          player1Username={user?.username || 'Player'}
-          player2State={{
-            board: aiGameLogic.board,
-            currentPiece: aiGameLogic.currentPiece,
-            nextPieces: aiGameLogic.nextPieces,
-            holdPiece: aiGameLogic.holdPiece,
-            canHold: aiGameLogic.canHold,
-            isHolding: false,
-            score: aiGameLogic.score,
-            lines: aiGameLogic.lines,
-            level: aiGameLogic.level,
-            gameOver: aiGameLogic.gameOver,
-            paused: aiGameLogic.isPaused,
-            pps: aiGameLogic.pps,
-            apm: aiGameLogic.apm,
-            combo: aiGameLogic.comboCount,
-            b2b: aiGameLogic.isB2B,
-            pieces: 0, attack: 0, startTime: null, endTime: null,
-            ghostPiece: aiGameLogic.ghostPiece,
-            clearingLines: [], achievements: []
-          }}
-          player2Username={`AI Bot (${getDifficultyLabel(difficulty)})`}
-          gameSettings={gameSettings}
+      <p className="px-4 py-2 text-sm text-muted-foreground">{battleFormatInfo[format].rule} 对手是本机陪练，不是线上匹配。</p>
+      {(pendingPlayer > 0 || pendingAI > 0) && (
+        <p className="px-4 text-sm">待落垃圾：你 {pendingPlayer} 行 · 陪练 {pendingAI} 行</p>
+      )}
+
+      {!gameStarted && (
+        <div className="p-6 text-center space-y-3">
+          <p>先看规则，再开始。键盘或下方触控都可以操作。</p>
+          <Button onClick={() => startLeg(0, 1)}>开始对战</Button>
+        </div>
+      )}
+
+      {gameStarted && (
+        <div className="flex-1 overflow-hidden">
+          <OneVsOneGameArea
+            player1State={boardState(playerGameLogic)}
+            player1Username={user?.username || '玩家'}
+            player2State={boardState(aiGameLogic)}
+            player2Username={`本机陪练（${difficultyLabel[difficulty]}）`}
+            gameSettings={gameSettings}
+            matchNumber={round}
+            totalMatches={seriesNeed * 2 - 1}
+            player1MatchWins={format === 'tour' ? tourWins.player : playerWins}
+            player2MatchWins={format === 'tour' ? tourWins.ai : aiWins}
+          />
+        </div>
+      )}
+
+      {isMobile && gameStarted && !resultText && (
+        <MobileControls
+          onMoveLeft={stableMoveLeft}
+          onMoveRight={stableMoveRight}
+          onSoftDrop={stableSoftDrop}
+          onHardDrop={stableHardDrop}
+          onRotateClockwise={stableRotateCW}
+          onRotateCounterclockwise={stableRotateCCW}
+          onRotate180={stableRotate180}
+          onHold={stableHold}
+          onPause={stablePause}
         />
-      </div>
+      )}
+
+      {resultText && (
+        <div className="fixed inset-0 z-50 bg-background/90 flex items-center justify-center p-4">
+          <div className="bg-card border rounded-2xl p-6 max-w-md w-full text-center space-y-4">
+            <h3 className="text-2xl font-bold">{resultText}</h3>
+            <p className="text-sm text-muted-foreground">
+              本局你 {playerGameLogic.lines} 行 / {playerGameLogic.score} 分，陪练 {aiGameLogic.lines} 行 / {aiGameLogic.score} 分。
+            </p>
+            <div className="flex justify-center gap-3">
+              <Button onClick={continueMatch}>
+                {format === 'tour' && !seriesOver(tourWins.player, tourWins.ai, 2) && legIndex < legs.length - 1
+                  ? '进入下一项'
+                  : seriesOver(playerWins, aiWins, seriesNeed) || format !== 'duel'
+                    ? '再赛一场'
+                    : '下一局'}
+              </Button>
+              <Button variant="outline" onClick={onBack}>返回大厅</Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
