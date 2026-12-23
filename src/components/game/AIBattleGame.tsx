@@ -19,6 +19,11 @@ import {
   type BattleFormat,
   type BattleLeg,
 } from '@/battle/formats';
+import {
+  readSealedLocalBattleResult,
+  sealLocalBattleResult,
+  type SealedLocalBattleResult,
+} from '@/battle/localResultSeal';
 import type { GameMode, GameSettings } from '@/utils/gameTypes';
 
 interface AIBattleGameProps {
@@ -52,6 +57,8 @@ export const AIBattleGame: React.FC<AIBattleGameProps> = ({ difficulty, format =
   const [aiWins, setAiWins] = useState(0);
   const [tourWins, setTourWins] = useState({ player: 0, ai: 0 });
   const [resultText, setResultText] = useState('');
+  const [sealedResult, setSealedResult] = useState<SealedLocalBattleResult | null>(null);
+  const [sealedSummary, setSealedSummary] = useState('');
   const [pendingPlayer, setPendingPlayer] = useState(0);
   const [pendingAI, setPendingAI] = useState(0);
   const pendingPlayerRef = useRef(0);
@@ -272,6 +279,8 @@ export const AIBattleGame: React.FC<AIBattleGameProps> = ({ difficulty, format =
     setPendingPlayer(0);
     setPendingAI(0);
     setResultText('');
+    setSealedResult(null);
+    setSealedSummary('');
     setSequence(buildPieceSequence(seed));
   };
 
@@ -292,6 +301,26 @@ export const AIBattleGame: React.FC<AIBattleGameProps> = ({ difficulty, format =
     const nextAiWins = aiWins + (winner === 'opponent' ? 1 : 0);
     setPlayerWins(nextPlayerWins);
     setAiWins(nextAiWins);
+    void sealLocalBattleResult({
+      format,
+      seed: seedRef.current,
+      winner,
+      playerScore: playerGameLogic.score,
+      playerLines: playerGameLogic.lines,
+      opponentScore: aiGameLogic.score,
+      opponentLines: aiGameLogic.lines,
+      playerWins: nextPlayerWins,
+      opponentWins: nextAiWins,
+    }).then(async (sealed) => {
+      const opened = await readSealedLocalBattleResult(sealed);
+      if (!opened) {
+        setSealedResult(null);
+        setSealedSummary('本局成绩校验失败，结果已作废。');
+        return;
+      }
+      setSealedResult(sealed);
+      setSealedSummary(`本局你 ${opened.playerLines} 行 / ${opened.playerScore} 分，陪练 ${opened.opponentLines} 行 / ${opened.opponentScore} 分。本机成绩已封存，改动后不会生效，也不计入正式排行。`);
+    });
 
     if (format !== 'tour') {
       if (!seriesOver(nextPlayerWins, nextAiWins, seriesNeed) && winner !== 'draw') {
@@ -331,6 +360,7 @@ export const AIBattleGame: React.FC<AIBattleGameProps> = ({ difficulty, format =
   }, [gameStarted, resultText, leg, playerGameLogic.gameOver, playerGameLogic.lines, playerGameLogic.score, playerGameLogic.time, aiGameLogic.gameOver, aiGameLogic.lines, aiGameLogic.score, aiGameLogic.time]);
 
   const continueMatch = () => {
+    if (!sealedResult) return;
     if (format === 'tour') {
       if (seriesOver(tourWins.player, tourWins.ai, 2) || legIndex >= legs.length - 1) {
         setLegIndex(0);
@@ -452,7 +482,7 @@ export const AIBattleGame: React.FC<AIBattleGameProps> = ({ difficulty, format =
           <div className="bg-card border rounded-2xl p-6 max-w-md w-full text-center space-y-4">
             <h3 className="text-2xl font-bold">{resultText}</h3>
             <p className="text-sm text-muted-foreground">
-              本局你 {playerGameLogic.lines} 行 / {playerGameLogic.score} 分，陪练 {aiGameLogic.lines} 行 / {aiGameLogic.score} 分。
+              {sealedSummary || '正在封存本局成绩…'}
             </p>
             <div className="flex justify-center gap-3">
               <Button onClick={continueMatch}>

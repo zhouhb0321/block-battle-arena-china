@@ -10,6 +10,8 @@ import type { V4ReplayData, V4Event, V4LockEvent, V4KeyframeEvent } from '@/util
 import { ReplayOpcode, InputAction } from '@/utils/replayV4/types';
 import { encodeV4Replay, validateV4Replay, decodeV4Replay } from '@/utils/replayV4/codec';
 import { evaluateReplaySaveConditions, type SaveEvaluationResult } from '@/utils/replaySaveConditions';
+import { replayHasColumn } from '@/utils/replaySchema';
+import { replayRowMatchesPayload } from '@/utils/replayIntegrity';
 
 interface RecorderSettings {
   das: number;
@@ -602,15 +604,82 @@ export function useReplayRecorderV4() {
         },
       });
 
+      let savedReplayId = saveResponse?.replayId as string | undefined;
       if (error || !saveResponse?.saved) {
-        const message = (saveResponse?.errors as string[] | undefined)?.join('; ')
-          || error?.message
-          || '回放校验或保存失败';
-        console.error('[RecorderV4] Save failed:', { error, saveResponse });
-        toast.error('录像保存失败', { description: message });
-        return { saved: false };
+        const functionMissing = /not found|404|Failed to send/i.test(error?.message || '');
+        if (!functionMissing) {
+          const message = (saveResponse?.errors as string[] | undefined)?.join('; ')
+            || error?.message
+            || '回放校验或保存失败';
+          console.error('[RecorderV4] Save failed:', { error, saveResponse });
+          toast.error('录像保存失败', { description: message });
+          return { saved: false };
+        }
+
+        const { data: sessionData } = await supabase.auth.getSession();
+        const userId = sessionData.session?.user?.id;
+        if (!userId) {
+          toast.error('录像保存失败', { description: '需要登录后才能保存正式成绩' });
+          return { saved: false };
+        }
+
+        const { data: validation } = await supabase.functions.invoke('validate-replay', {
+          body: { replayData },
+        });
+        if (validation && validation.valid === false) {
+          toast.error('录像保存失败', { description: (validation.errors || []).join('; ') || '回放校验失败' });
+          return { saved: false };
+        }
+
+        const insertRow: Record<string, unknown> = {
+          user_id: userId,
+          username: replayData.metadata.username || 'Player',
+          game_mode: replayData.metadata.gameMode,
+          version: '4.0',
+          compressed_actions: base64String,
+          actions_count: replayData.events.length,
+          place_actions_count: replayData.stats.lockCount,
+          final_score: replayData.stats.finalScore,
+          final_lines: replayData.stats.finalLines,
+          final_level: replayData.stats.finalLevel,
+          pps: replayData.stats.pps,
+          apm: replayData.stats.apm,
+          duration_seconds: Math.floor(replayData.stats.duration / 1000),
+          seed: replayData.metadata.seed,
+          game_settings: replayData.metadata.settings || {},
+          checksum: extractedChecksum,
+          is_playable: true,
+          save_category: saveEvaluation.category,
+        };
+        if (await replayHasColumn('is_verified')) {
+          insertRow.is_verified = false;
+        }
+
+        const payloadOk = await replayRowMatchesPayload({
+          version: '4.0',
+          checksum: extractedChecksum,
+          compressed_actions: base64String,
+          final_score: replayData.stats.finalScore,
+          final_lines: replayData.stats.finalLines,
+          duration_seconds: Math.floor(replayData.stats.duration / 1000),
+        });
+        if (!payloadOk) {
+          toast.error('录像保存失败', { description: '成绩与录像内容不一致' });
+          return { saved: false };
+        }
+
+        const { data: inserted, error: insertError } = await supabase
+          .from('compressed_replays')
+          .insert(insertRow)
+          .select('id')
+          .single();
+        if (insertError || !inserted?.id) {
+          toast.error('录像保存失败', { description: insertError?.message || '无法写入回放' });
+          return { saved: false };
+        }
+        savedReplayId = inserted.id;
       }
-      const data = { id: saveResponse.replayId as string };
+      const data = { id: savedReplayId as string };
       
       console.log('[RecorderV4] ✅ Replay saved successfully:', {
         id: data.id,

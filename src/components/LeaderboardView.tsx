@@ -10,6 +10,8 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { toast } from 'sonner';
 import { ReplayPreparationDialog } from './ReplayPreparationDialog';
 import { ReplayPlayerV4Unified } from './ReplayPlayerV4Unified';
+import { verifiedReplayFilterEnabled } from '@/utils/replaySchema';
+import { filterVerifiedReplayRows } from '@/utils/replayIntegrity';
 
 interface LeaderboardEntry {
   id: string;
@@ -57,30 +59,35 @@ const LeaderboardView: React.FC<LeaderboardViewProps> = ({ onBack }) => {
   const loadLeaderboards = async () => {
     setLoading(true);
     try {
-      const { data: sprint40Data, error: sprint40Error } = await supabase
+      const verifiedOnly = await verifiedReplayFilterEnabled();
+      let sprint40Query = supabase
         .from('compressed_replays')
-        .select('id, username, game_mode, final_score, final_lines, duration_seconds, pps, apm, is_personal_best, created_at, actions_count, version')
+        .select('id, username, game_mode, final_score, final_lines, duration_seconds, pps, apm, is_personal_best, created_at, actions_count, version, checksum, compressed_actions')
         .eq('game_mode', 'sprint40')
-        .eq('is_verified', true)
         .gte('version', '3.0')
         .order('duration_seconds', { ascending: true })
         .limit(500);
+      if (verifiedOnly) sprint40Query = sprint40Query.eq('is_verified', true);
+      const { data: sprint40Data, error: sprint40Error } = await sprint40Query;
 
       if (!sprint40Error && sprint40Data) {
-        setSprint40Leaderboard(sprint40Data);
+        const verifiedSprint = await filterVerifiedReplayRows(sprint40Data);
+        setSprint40Leaderboard(verifiedSprint.map(({ compressed_actions, checksum, ...entry }) => entry));
       }
 
-      const { data: timeAttack2Data, error: timeAttack2Error } = await supabase
+      let timeAttackQuery = supabase
         .from('compressed_replays')
-        .select('id, username, game_mode, final_score, final_lines, duration_seconds, pps, apm, is_personal_best, created_at, actions_count, version')
+        .select('id, username, game_mode, final_score, final_lines, duration_seconds, pps, apm, is_personal_best, created_at, actions_count, version, checksum, compressed_actions')
         .in('game_mode', ['timeAttack2', 'ultra2min'])
-        .eq('is_verified', true)
         .gte('version', '3.0')
         .order('final_score', { ascending: false })
         .limit(500);
+      if (verifiedOnly) timeAttackQuery = timeAttackQuery.eq('is_verified', true);
+      const { data: timeAttack2Data, error: timeAttack2Error } = await timeAttackQuery;
 
       if (!timeAttack2Error && timeAttack2Data) {
-        setTimeAttack2Leaderboard(timeAttack2Data);
+        const verifiedTimeAttack = await filterVerifiedReplayRows(timeAttack2Data);
+        setTimeAttack2Leaderboard(verifiedTimeAttack.map(({ compressed_actions, checksum, ...entry }) => entry));
       }
     } catch (error) {
       console.error('Error loading leaderboards:', error);

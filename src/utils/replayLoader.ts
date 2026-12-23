@@ -4,6 +4,8 @@ import { ReplayCompressor } from './replayCompression';
 import { decodeV4Replay } from './replayV4/codec';
 import type { ReplayAction } from './gameTypes';
 import type { V4ReplayData } from './replayV4/types';
+import { isUuid, replayHasColumn } from './replaySchema';
+import { replayRowMatchesPayload } from './replayIntegrity';
 
 export interface DecodedActionsResult {
   bytes: Uint8Array;
@@ -128,13 +130,19 @@ export async function decodeV3ReplayActions(dataInput: string): Promise<DecodedA
 export async function loadReplayById(replayId: string): Promise<any> {
   console.info('replayLoader: Loading replay by ID:', replayId);
 
-  // A public share link carries the share_token; fall back to matching the
-  // share_token when the path segment is not a UUID.
-  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(replayId);
+  // UUID links load by primary key. Share tokens are used only when the live
+  // database actually has sharing columns; otherwise a non-UUID path is missing.
+  const requestedIsUuid = isUuid(replayId);
   const query = supabase.from('compressed_replays').select('*');
-  const { data, error } = isUuid
-    ? await query.eq('id', replayId).single()
-    : await query.eq('share_token', replayId).eq('is_public', true).single();
+  let data: any = null;
+  let error: { message?: string } | null = null;
+  if (requestedIsUuid) {
+    ({ data, error } = await query.eq('id', replayId).single());
+  } else if (await replayHasColumn('share_token') && await replayHasColumn('is_public')) {
+    ({ data, error } = await query.eq('share_token', replayId).eq('is_public', true).single());
+  } else {
+    throw new Error('回放不存在');
+  }
 
   if (error) {
     console.error('replayLoader: Failed to load replay:', error);
@@ -147,6 +155,11 @@ export async function loadReplayById(replayId: string): Promise<any> {
 
   if (!data.compressed_actions) {
     throw new Error('Invalid replay data: compressed_actions is missing');
+  }
+
+  const payloadMatches = await replayRowMatchesPayload(data);
+  if (!payloadMatches) {
+    throw new Error('回放成绩与录像内容不一致，已拒绝加载');
   }
   
   const version = parseFloat(data.version || '1.0');

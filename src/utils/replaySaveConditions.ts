@@ -4,6 +4,7 @@
  */
 
 import { supabase } from '@/integrations/supabase/client';
+import { verifiedReplayFilterEnabled } from '@/utils/replaySchema';
 
 export interface SaveEvaluationResult {
   shouldSave: boolean;
@@ -139,13 +140,16 @@ async function checkTop500Sprint(
   const durationSeconds = durationMs / 1000;
   
   try {
-    const { data: top500, error } = await supabase
+    let top500Query = supabase
       .from('compressed_replays')
       .select('id, duration_seconds')
       .in('game_mode', ['sprint40', '40lines', 'sprint'])
-      .eq('is_verified', true)
       .order('duration_seconds', { ascending: true })
       .limit(500);
+    if (await verifiedReplayFilterEnabled()) {
+      top500Query = top500Query.eq('is_verified', true);
+    }
+    const { data: top500, error } = await top500Query;
     
     if (error) {
       console.error('[ReplaySave] Error checking sprint leaderboard:', error);
@@ -190,13 +194,16 @@ async function checkTop500Score(
   gameMode: string
 ): Promise<SaveEvaluationResult> {
   try {
-    const { data: top500, error } = await supabase
+    let top500Query = supabase
       .from('compressed_replays')
       .select('id, final_score')
       .in('game_mode', ['timeAttack2', 'ultra2min', 'ultra', 'blitz', '2min'])
-      .eq('is_verified', true)
       .order('final_score', { ascending: false })
       .limit(500);
+    if (await verifiedReplayFilterEnabled()) {
+      top500Query = top500Query.eq('is_verified', true);
+    }
+    const { data: top500, error } = await top500Query;
     
     if (error) {
       console.error('[ReplaySave] Error checking score leaderboard:', error);
@@ -243,15 +250,17 @@ async function checkPersonalBest(
     const column = metric === 'score' ? 'final_score' : 'duration_seconds';
     const ascending = metric !== 'score'; // For duration, lower is better
     
-    const { data, error } = await supabase
+    let personalBestQuery = supabase
       .from('compressed_replays')
       .select(column)
       .eq('user_id', userId)
       .eq('game_mode', gameMode)
-      .eq('is_verified', true)
       .order(column, { ascending })
-      .limit(1)
-      .maybeSingle();
+      .limit(1);
+    if (await verifiedReplayFilterEnabled()) {
+      personalBestQuery = personalBestQuery.eq('is_verified', true);
+    }
+    const { data, error } = await personalBestQuery.maybeSingle();
     
     if (error) {
       console.error('[ReplaySave] Personal best check error:', error);

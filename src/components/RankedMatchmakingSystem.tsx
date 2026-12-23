@@ -11,6 +11,7 @@ import { supabase, supabaseUrl } from '@/integrations/supabase/client';
 import RankedDuelGame from '@/components/RankedDuelGame';
 import { Trophy, Users, Clock, AlertTriangle, ArrowLeft, Crown } from 'lucide-react';
 import { toast } from 'sonner';
+import { searchRankedMatchOnExistingBackend } from '@/battle/rankedQueueFallback';
 
 interface RankedMatchmakingSystemProps {
   onStartMatch: () => void;
@@ -72,6 +73,7 @@ const RankedMatchmakingSystem: React.FC<RankedMatchmakingSystemProps> = ({ onSta
   const [seriesResult, setSeriesResult] = useState<{ won: boolean; playerWins: number; opponentWins: number } | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
   const pingRef = useRef<number | null>(null);
+  const fallbackAbortRef = useRef<AbortController | null>(null);
 
   // Load the season + current rating/rank for this player.
   const loadRank = useCallback(async () => {
@@ -146,6 +148,10 @@ const RankedMatchmakingSystem: React.FC<RankedMatchmakingSystemProps> = ({ onSta
       try { socketRef.current.close(); } catch { /* ignore */ }
       socketRef.current = null;
     }
+    if (fallbackAbortRef.current) {
+      fallbackAbortRef.current.abort();
+      fallbackAbortRef.current = null;
+    }
     setSocketConnected(false);
   }, []);
 
@@ -157,6 +163,7 @@ const RankedMatchmakingSystem: React.FC<RankedMatchmakingSystemProps> = ({ onSta
       toast.error(t('ranked.noSeason') || '当前没有可用的排位赛季');
       return;
     }
+    if (user.isGuest) return;
     setIsSearching(true);
     setSearchTime(0);
     setSeriesResult(null);
@@ -169,11 +176,47 @@ const RankedMatchmakingSystem: React.FC<RankedMatchmakingSystemProps> = ({ onSta
       return;
     }
 
+    const startFallbackQueue = async () => {
+      const controller = new AbortController();
+      fallbackAbortRef.current = controller;
+      setSocketConnected(true);
+      try {
+        const match = await searchRankedMatchOnExistingBackend({
+          user: { id: user.id, username: user.username },
+          rating: playerRating,
+          seasonId,
+          signal: controller.signal,
+          onQueueUpdate: (playersInQueue) => {
+            setQueueStats(prev => ({ ...prev, playersInQueue }));
+          },
+        });
+        setIsSearching(false);
+        setMatchInfo(match);
+        closeQueueSocket();
+        onStartMatch();
+      } catch (fallbackError) {
+        if ((fallbackError as DOMException)?.name === 'AbortError') return;
+        console.error('Ranked fallback queue failed:', fallbackError);
+        toast.error(fallbackError instanceof Error ? fallbackError.message : '排位匹配失败，请重试');
+        setIsSearching(false);
+        closeQueueSocket();
+      }
+    };
+
     const wsBase = supabaseUrl.replace(/^http/, 'ws');
     const socket = new WebSocket(`${wsBase}/functions/v1/ranked-matchmaking?access_token=${encodeURIComponent(token)}`);
     socketRef.current = socket;
+    let opened = false;
+    const fallbackTimer = window.setTimeout(() => {
+      if (!opened) {
+        try { socket.close(); } catch { /* ignore */ }
+        void startFallbackQueue();
+      }
+    }, 2500);
 
     socket.onopen = () => {
+      opened = true;
+      window.clearTimeout(fallbackTimer);
       setSocketConnected(true);
       socket.send(JSON.stringify({ type: 'join_queue' }));
       pingRef.current = window.setInterval(() => {
@@ -227,8 +270,15 @@ const RankedMatchmakingSystem: React.FC<RankedMatchmakingSystemProps> = ({ onSta
     };
 
     socket.onclose = () => {
-      setSocketConnected(false);
-      setIsSearching(false);
+      window.clearTimeout(fallbackTimer);
+      if (!opened && !fallbackAbortRef.current) {
+        void startFallbackQueue();
+        return;
+      }
+      if (!fallbackAbortRef.current) {
+        setSocketConnected(false);
+        setIsSearching(false);
+      }
     };
     socket.onerror = () => {
       setSocketConnected(false);
