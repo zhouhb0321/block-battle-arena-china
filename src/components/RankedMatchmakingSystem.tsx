@@ -177,6 +177,7 @@ const RankedMatchmakingSystem: React.FC<RankedMatchmakingSystemProps> = ({ onSta
     }
 
     const startFallbackQueue = async () => {
+      if (fallbackAbortRef.current) return;
       const controller = new AbortController();
       fallbackAbortRef.current = controller;
       setSocketConnected(true);
