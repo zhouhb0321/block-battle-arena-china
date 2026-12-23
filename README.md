@@ -1,6 +1,19 @@
-# Block Battle Arena
+# 方块竞技场 · Block Battle Arena
 
-Global multiplayer block-puzzle platform: 1v1 duels, 8-player battle royale, team battles, custom rooms, replays and ranked seasons (real-time matchmaking + Glicko-2 ratings).
+## 中文试玩入口
+
+运行 `npm ci`、`npm run dev`，打开 http://localhost:8080/ 。本机赛事不需要账号、Supabase 配置或付费服务。
+
+- **单人挑战**：选一项 → 阅读规则 → 开始比赛。闪电追逐限时 30 秒，晶簇开采限 12 步，矩阵拼装最多放 15 块。
+- **同机对决**：在任一单项切换到「同机对决」，两人轮流使用同一设备。每人使用同样的初始局面和随机序列；高分胜，同分平局。
+- **三项巡回赛**：点首页主按钮，按顺序完成三项。每站积分为 `min(100, floor(得分 × 100 / 目标分))`，目标依次为 800、800、600 分，总分上限 300。
+- 点按棋盘或用 Tab 聚焦后使用方向键和空格键。Esc、失焦或切换标签会暂停；可从暂停页退出。结算后点「再赛一场」或从「本机战绩」重新参赛。
+
+本机赛事只保留当前浏览器最近 30 场完整战绩（`block-battle:arena:v1`），未完赛进度刷新后不保留。存储不可用时退回内存，不上传账号、排名或回放；本地成绩可被篡改，不用于发奖或官方排名。`npm run test -- src/arena` 可单独验证规则与交互。
+
+## 经典大厅
+
+原有账号、单机练习、联机房间、排位和回放保留在 `/classic` 及原有深链接。需要单独配置并验收 Supabase、数据库策略与函数。未配置后端时仅开放本机赛事。公开运营前还需完成真机、年龄与隐私合规、素材授权、服务端计分和防作弊等验收，见 `docs/RELEASE_CHECKLIST.md`。
 
 - Web: https://blockbattle.gg
 - Stack: Vite + React 18 + TypeScript + Tailwind + shadcn/ui
@@ -11,7 +24,7 @@ Global multiplayer block-puzzle platform: 1v1 duels, 8-player battle royale, tea
 
 ```bash
 npm install
-cp .env.example .env   # fill Supabase URL + anon key
+# Optional for /classic: configure Supabase URL + public key per .env.example
 npm run dev            # http://localhost:8080
 ```
 

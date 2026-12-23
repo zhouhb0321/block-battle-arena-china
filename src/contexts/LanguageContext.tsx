@@ -11,7 +11,7 @@ interface LanguageContextType {
 const translations: Record<Language, Record<string, string>> = {
   zh: {
     // Game related
-    'game.title': '俄罗斯方块竞技平台',
+    'game.title': '方块竞技场',
     'game.play': '开始游戏',
     'game.singlePlayer': '单人模式',
     'game.multiPlayer': '多人模式',
@@ -22,9 +22,9 @@ const translations: Record<Language, Record<string, string>> = {
     'game.freeForAll': '自由对战',
     'game.oneVsOne': '1v1对战',
     'game.customRoom': '自建房间',
-    'game.description': '体验最纯粹的俄罗斯方块竞技',
+    'game.description': '经典大厅 · 挑战限时得分、消行竞速与无尽模式',
     'game.singlePlayerDesc': '挑战自己的极限，刷新个人记录',
-    'game.multiPlayerDesc': '与全球玩家实时对战',
+    'game.multiPlayerDesc': '登录后创建或加入对战房间',
     'game.rankedDesc': '争夺最高段位排名',
     'game.gameOver': '游戏结束',
     'game.newRecord': '新纪录！',
@@ -724,7 +724,7 @@ const translations: Record<Language, Record<string, string>> = {
 
   'zh-TW': {
     // Game related
-    'game.title': '俄羅斯方塊競技平台',
+    'game.title': '方塊競技場',
     'game.play': '開始遊戲',
     'game.singlePlayer': '單人模式',
     'game.multiPlayer': '多人模式',
@@ -735,7 +735,7 @@ const translations: Record<Language, Record<string, string>> = {
     'game.freeForAll': '自由對戰',
     'game.oneVsOne': '1v1對戰',
     'game.customRoom': '自建房間',
-    'game.description': '體驗最純粹的俄羅斯方塊競技',
+    'game.description': '經典大廳 · 挑戰限時得分、消行競速與無盡模式',
     'game.singlePlayerDesc': '挑戰自己的極限，刷新個人記錄',
     'game.multiPlayerDesc': '與全球玩家實時對戰',
     'game.rankedDesc': '爭奪最高段位排名',
@@ -1436,7 +1436,7 @@ const translations: Record<Language, Record<string, string>> = {
   
   en: {
     // Game related
-    'game.title': 'Tetris Gaming Platform',
+    'game.title': 'Block Battle Arena',
     'game.play': 'Start Playing',
     'game.singlePlayer': 'Single Player',
     'game.multiPlayer': 'Multiplayer',
@@ -1447,7 +1447,7 @@ const translations: Record<Language, Record<string, string>> = {
     'game.freeForAll': 'Free For All',
     'game.oneVsOne': '1v1 Battle',
     'game.customRoom': 'Custom Room',
-    'game.description': 'Experience the purest Tetris competition',
+    'game.description': 'Classic lobby · Sprint, score attack and endless play',
     'game.singlePlayerDesc': 'Challenge your limits and break personal records',
     'game.multiPlayerDesc': 'Real-time battles with global players',
     'game.rankedDesc': 'Compete for the highest rank',
@@ -2148,7 +2148,7 @@ const translations: Record<Language, Record<string, string>> = {
   
   ja: {
     // Game related
-    'game.title': 'テトリスゲーミングプラットフォーム',
+    'game.title': 'Block Battle Arena',
     'game.play': 'ゲーム開始',
     'game.singlePlayer': 'シングルプレイ',
     'game.multiPlayer': 'マルチプレイ',
@@ -2159,7 +2159,7 @@ const translations: Record<Language, Record<string, string>> = {
     'game.freeForAll': 'フリーフォーオール',
     'game.oneVsOne': '1対1バトル',
     'game.customRoom': 'カスタムルーム',
-    'game.description': '最も純粋なテトリス競技を体験',
+    'game.description': 'クラシックロビー · ブロックパズルに挑戦',
     'game.singlePlayerDesc': '自分の限界に挑戦し、個人記録を更新',
     'game.multiPlayerDesc': '世界中のプレイヤーとリアルタイムバトル',
     'game.rankedDesc': '最高ランクを目指して競争',
@@ -2849,7 +2849,7 @@ const translations: Record<Language, Record<string, string>> = {
   
   ko: {
     // Game related
-    'game.title': '테트리스 게이밍 플랫폼',
+    'game.title': 'Block Battle Arena',
     'game.play': '게임 시작',
     'game.singlePlayer': '싱글 플레이어',
     'game.multiPlayer': '멀티 플레이어',
@@ -2860,7 +2860,7 @@ const translations: Record<Language, Record<string, string>> = {
     'game.freeForAll': '자유 대전',
     'game.oneVsOne': '1대1 배틀',
     'game.customRoom': '커스텀 룸',
-    'game.description': '가장 순수한 테트리스 경쟁 경험',
+    'game.description': '클래식 로비 · 블록 퍼즐에 도전하세요',
     'game.singlePlayerDesc': '자신의 한계에 도전하고 개인 기록 갱신',
     'game.multiPlayerDesc': '전 세계 플레이어와 실시간 배틀',
     'game.rankedDesc': '최고 랭크를 위한 경쟁',
@@ -3550,7 +3550,7 @@ const translations: Record<Language, Record<string, string>> = {
   
   es: {
     // Game related
-    'game.title': 'Plataforma de Gaming Tetris',
+    'game.title': 'Block Battle Arena',
     'game.play': 'Comenzar Juego',
     'game.singlePlayer': 'Un Jugador',
     'game.multiPlayer': 'Multijugador',
@@ -3561,7 +3561,7 @@ const translations: Record<Language, Record<string, string>> = {
     'game.freeForAll': 'Todos contra Todos',
     'game.oneVsOne': 'Batalla 1v1',
     'game.customRoom': 'Sala Personalizada',
-    'game.description': 'Experimenta la competición de Tetris más pura',
+    'game.description': 'Sala clásica · Velocidad, puntuación y modo infinito',
     'game.singlePlayerDesc': 'Desafía tus límites y rompe récords personales',
     'game.multiPlayerDesc': 'Batallas en tiempo real con jugadores globales',
     'game.rankedDesc': 'Compite por el rango más alto',
@@ -4274,15 +4274,12 @@ const detectLanguage = (): Language => {
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
 
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [language, setLanguage] = useState<Language>('en');
+  const [language, setLanguage] = useState<Language>('zh');
 
   useEffect(() => {
     const savedLanguage = localStorage.getItem('language') as Language;
     if (savedLanguage && translations[savedLanguage]) {
       setLanguage(savedLanguage);
-    } else {
-      setLanguage('en');
-      localStorage.setItem('language', 'en');
     }
   }, []);
 

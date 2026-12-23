@@ -53,7 +53,7 @@ const Index = () => {
     if (state?.requireAuth && !isAuthenticated) {
       setShowAuthModal(true);
       toast.info(t('auth.loginRequiredForPage') || '该页面需要登录后访问');
-      navigate(location.pathname, { replace: true, state: {} });
+      navigate('/classic', { replace: true, state: {} });
     }
   }, [location, isAuthenticated, navigate, t]);
 
@@ -85,7 +85,7 @@ const Index = () => {
     if (roomCode) {
       console.log('[Index] 检测到房间号参数:', roomCode);
       // 清除 URL 参数（避免刷新时重复处理）
-      window.history.replaceState({}, document.title, window.location.pathname);
+      window.history.replaceState(window.history.state, document.title, '/classic');
       
       if (isAuthenticated) {
         // 已登录，尝试加入房间
@@ -129,18 +129,9 @@ const Index = () => {
     }
   };
 
-  // 调试管理员状态
-  useEffect(() => {
-    console.log('Index页面用户状态更新:', { 
-      user: user?.email, 
-      isAdmin: user?.isAdmin, 
-      isAuthenticated 
-    });
-  }, [user, isAuthenticated]);
-
   // Reset to main menu when user logs out
   useEffect(() => {
-    if (!isAuthenticated && currentView !== 'home') {
+    if (!isAuthenticated && !['home', 'game', 'settings', 'leaderboard'].includes(currentView)) {
       setCurrentView('home');
     }
   }, [isAuthenticated, currentView]);
@@ -315,9 +306,12 @@ const Index = () => {
       case 'home':
       default:
         return (
-          <div className="space-y-12 animate-fade-in">
+          <div className="space-y-8 animate-fade-in">
+            <a href="/" className="inline-flex items-center gap-2 text-primary hover:underline">
+              <ArrowLeft size={18}/>返回赛事大厅
+            </a>
             {/* Hero Section */}
-            <div className="text-center space-y-6 py-12">
+            <div className="text-center space-y-6 py-4">
               <h1 className="text-5xl md:text-7xl font-bold bg-game-gradient-primary bg-clip-text text-transparent">
                 {t('game.title')}
               </h1>
@@ -344,14 +338,13 @@ const Index = () => {
                 className="bg-game-gradient-primary hover:opacity-90 text-white px-8 py-4 text-lg font-medium rounded-xl shadow-lg hover:shadow-xl transition-all duration-300"
               >
                 <Play className="w-6 h-6 mr-3" />
-                {isAuthenticated ? t('game.play') : 'Start Guest Playing'}
+                {t('game.play')}
               </Button>
               
               <Button 
                 size="lg"
                 variant="outline"
                 onClick={() => handleViewChange('multiplayer')}
-                disabled={!isAuthenticated}
                 className="border-2 border-primary px-8 py-4 text-lg font-medium rounded-xl hover:bg-primary hover:text-primary-foreground transition-all duration-300"
               >
                 <Users className="w-6 h-6 mr-3" />
@@ -467,53 +460,8 @@ const Index = () => {
               </Card>
             </div>
 
-            {/* Platform Features */}
-            <div className="bg-card/30 backdrop-blur-sm rounded-3xl p-8 md:p-12 border border-border/50">
-              <h2 className="text-3xl md:text-4xl font-bold text-center mb-8 bg-game-gradient-primary bg-clip-text text-transparent">
-                Platform Features
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                <div className="text-center space-y-4">
-                  <div className="w-16 h-16 mx-auto bg-game-blue/10 rounded-full flex items-center justify-center">
-                    <Trophy className="w-8 h-8 text-game-blue" />
-                  </div>
-                  <h3 className="text-xl font-semibold">Professional Competition</h3>
-                  <p className="text-muted-foreground">Standard SRS system with T-Spin support</p>
-                </div>
-                <div className="text-center space-y-4">
-                  <div className="w-16 h-16 mx-auto bg-game-orange/10 rounded-full flex items-center justify-center">
-                    <Users className="w-8 h-8 text-game-orange" />
-                  </div>
-                  <h3 className="text-xl font-semibold">Social Features</h3>
-                  <p className="text-muted-foreground">Multiplayer battles, room system, friend interactions</p>
-                </div>
-                <div className="text-center space-y-4">
-                  <div className="w-16 h-16 mx-auto bg-game-green/10 rounded-full flex items-center justify-center">
-                    <Play className="w-8 h-8 text-game-green" />
-                  </div>
-                  <h3 className="text-xl font-semibold">Replay System</h3>
-                  <p className="text-muted-foreground">Record and share exciting moments, improve your skills</p>
-                </div>
-              </div>
-            </div>
-
-            {/* Ready to Start */}
-            <div className="text-center space-y-6 py-8">
-              <h2 className="text-2xl md:text-3xl font-bold">Ready to Get Started?</h2>
-              <p className="text-lg text-muted-foreground">Join our gaming community and start your Tetris journey</p>
-              {!isAuthenticated && (
-                <Button 
-                  size="lg"
-                  onClick={() => setShowAuthModal(true)}
-                  className="bg-game-gradient-primary hover:opacity-90 text-white px-10 py-4 text-lg font-medium rounded-xl shadow-lg hover:shadow-xl transition-all duration-300"
-                >
-                  {t('auth.register')} & Start Playing
-                </Button>
-              )}
-            </div>
-
             {/* Ad Space */}
-            <div className="flex justify-center">
+            <div className="hidden md:flex justify-center">
               <AdSpace position="bottom" width={728} height={90} />
             </div>
           </div>
