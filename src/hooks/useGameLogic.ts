@@ -1323,6 +1323,14 @@ export const useGameLogic = ({
     forcePlace,
     forceSetGameState,
     applyGarbage,
+    endGame: () => {
+      if (gameOver) return;
+      setPhase('gameOver');
+      setGameOver(true);
+      setGameStarted(false);
+      setIsPaused(false);
+      gameRecording.setGameActive(false);
+    },
     undo,
     redo,
     canUndo: gameStateManager.canUndo,

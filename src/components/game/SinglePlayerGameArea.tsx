@@ -10,6 +10,7 @@ import AchievementDisplay from '@/components/AchievementDisplay';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, Pause, Play, Undo2, Redo2 } from 'lucide-react';
 import { useTetrisGame } from './TetrisGameProvider';
+import { useLanguage } from '@/contexts/LanguageContext';
 import FloatingMusicControl from '@/components/FloatingMusicControl';
 import BackgroundWallpaper from '@/components/BackgroundWallpaper';
 import MobileControls from '@/components/MobileControls';
@@ -35,6 +36,7 @@ const SinglePlayerGameArea: React.FC<SinglePlayerGameAreaProps> = ({
 }) => {
   const { user } = useAuth();
   const { actualTheme } = useTheme();
+  const { t } = useLanguage();
   const { gameLogic, gameSettings, gameMode } = useTetrisGame();
   
   const [displayTimeMs, setDisplayTimeMs] = useState(0);
@@ -111,6 +113,11 @@ const SinglePlayerGameArea: React.FC<SinglePlayerGameAreaProps> = ({
                 onAchievementComplete={handleAchievementComplete}
               />
             </div>
+            {gameMode.id === 'endless' && gameLogic.gameStarted && !gameLogic.gameOver && (
+              <Button variant="outline" onClick={() => gameLogic.endGame?.()}>
+                {t('game.endEndless')}
+              </Button>
+            )}
             <div className={`p-4 rounded-lg border ${getPanelThemeClasses()} relative`}>
               <div className="space-y-3">
                 <div className="text-center border-b pb-2 mb-3">
