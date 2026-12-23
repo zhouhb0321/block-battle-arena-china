@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { loadReplayById } from '@/utils/replayLoader';
 import ReplayViewer from '@/replay/ReplayViewer';
+import { loadLocalReplay } from '@/replay/localReplayStore';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ArrowLeft, AlertCircle, Loader2 } from 'lucide-react';
@@ -29,6 +30,16 @@ const ReplayPage: React.FC = () => {
         // Reset previously loaded replay so a stale one is never shown
         setReplay(null);
         setError(null);
+
+        if (id === 'local') {
+          const localReplay = loadLocalReplay();
+          if (!localReplay) {
+            throw new Error('本局录像尚未就绪，请先完成一局游戏');
+          }
+          setReplay(localReplay);
+          return;
+        }
+
         const replayData = await loadReplayById(id);
 
         // Integrity guard: ensure the loaded replay matches the requested ID

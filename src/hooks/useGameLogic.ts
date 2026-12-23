@@ -843,8 +843,8 @@ export const useGameLogic = ({
     rotationCount.current = 0;
     setFinesseStats({ totalPieces: 0, totalErrors: 0, efficiency: 100 });
     
-    // Start V4 recording for non-endless modes (and non-replay modes)
-    if (!isReplay && gameMode.id !== 'endless') {
+    // Record every real game, including endless. Cloud upload is decided later.
+    if (!isReplay) {
       // Only start recording if user is authenticated
       if (user && user.id) {
         console.log('[V4] Starting replay recording for mode:', gameMode.id, 'user:', user.id);

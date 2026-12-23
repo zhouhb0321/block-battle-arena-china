@@ -120,6 +120,7 @@ const translations: Record<Language, Record<string, string>> = {
     
     // Replay related
     'replay.view': '查看回放',
+    'replay.watchThisGame': '观看本局回放',
     'replay.speed': '回放速度',
     'replay.title': '回放系统',
     'replay.description': '观看和分析游戏录像',
@@ -833,6 +834,7 @@ const translations: Record<Language, Record<string, string>> = {
     
     // Replay related
     'replay.view': '查看回放',
+    'replay.watchThisGame': '觀看本局回放',
     'replay.speed': '回放速度',
     'replay.title': '回放系統',
     'replay.description': '觀看和分析遊戲錄像',
@@ -1545,6 +1547,7 @@ const translations: Record<Language, Record<string, string>> = {
     
     // Replay related
     'replay.view': 'View Replay',
+    'replay.watchThisGame': 'Watch this game',
     'replay.speed': 'Replay Speed',
     'replay.title': 'Replay System',
     'replay.description': 'Watch and analyze game recordings',
@@ -2257,6 +2260,7 @@ const translations: Record<Language, Record<string, string>> = {
     
     // Replay related
     'replay.view': 'リプレイ表示',
+    'replay.watchThisGame': 'この対局を見る',
     'replay.speed': 'リプレイ速度',
     'replay.title': 'リプレイシステム',
     'replay.description': 'ゲーム録画を見て分析する',
@@ -2958,6 +2962,7 @@ const translations: Record<Language, Record<string, string>> = {
     
     // Replay related
     'replay.view': '리플레이 보기',
+    'replay.watchThisGame': '이번 판 다시보기',
     'replay.speed': '리플레이 속도',
     'replay.title': '리플레이 시스템',
     'replay.description': '게임 녹화 시청 및 분석',
@@ -3659,6 +3664,7 @@ const translations: Record<Language, Record<string, string>> = {
     
     // Replay related
     'replay.view': 'Ver Repetición',
+    'replay.watchThisGame': 'Ver esta partida',
     'replay.speed': 'Velocidad de Repetición',
     'replay.title': 'Sistema de Repetición',
     'replay.description': 'Ver y analizar grabaciones de juego',

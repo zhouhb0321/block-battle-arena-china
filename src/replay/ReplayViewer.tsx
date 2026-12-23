@@ -54,11 +54,12 @@ export default function ReplayViewer({ replay, onClose, autoPlay = true }: Repla
   const timeline = useMemo(() => buildTimeline(replay), [replay]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const timeRef = useRef(0);
-  const stateRef = useRef<FrameState | null>(null);
 
   const [playing, setPlaying] = useState(autoPlay);
   const [speed, setSpeed] = useState(1);
   const [uiTime, setUiTime] = useState(0);
+
+  const frameState = useMemo(() => sampleAt(timeline, uiTime), [timeline, uiTime]);
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -67,11 +68,11 @@ export default function ReplayViewer({ replay, onClose, autoPlay = true }: Repla
     if (!ctx) return;
 
     const state = sampleAt(timeline, timeRef.current);
-    stateRef.current = state;
 
     const dpr = window.devicePixelRatio || 1;
     const cssW = canvas.clientWidth;
     const cssH = canvas.clientHeight;
+    if (cssW <= 0 || cssH <= 0) return;
     if (canvas.width !== Math.floor(cssW * dpr) || canvas.height !== Math.floor(cssH * dpr)) {
       canvas.width = Math.floor(cssW * dpr);
       canvas.height = Math.floor(cssH * dpr);
@@ -79,6 +80,7 @@ export default function ReplayViewer({ replay, onClose, autoPlay = true }: Repla
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const cell = Math.floor(Math.min((cssW - 8) / BOARD_COLS, (cssH - 8) / VISIBLE_ROWS));
+    if (cell <= 0) return;
     const boardW = cell * BOARD_COLS;
     const boardH = cell * VISIBLE_ROWS;
     const offsetX = Math.floor((cssW - boardW) / 2);
@@ -86,11 +88,9 @@ export default function ReplayViewer({ replay, onClose, autoPlay = true }: Repla
 
     ctx.clearRect(0, 0, cssW, cssH);
 
-    // board background
     ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
     ctx.fillRect(offsetX, offsetY, boardW, boardH);
 
-    // grid
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
     ctx.lineWidth = 1;
     for (let c = 0; c <= BOARD_COLS; c += 1) {
@@ -118,7 +118,6 @@ export default function ReplayViewer({ replay, onClose, autoPlay = true }: Repla
       ctx.fillRect(x + 1, y + 1, cell - 2, Math.max(2, Math.floor(cell * 0.18)));
     };
 
-    // settled blocks
     for (let r = 0; r < VISIBLE_ROWS; r += 1) {
       for (let c = 0; c < BOARD_COLS; c += 1) {
         const value = state.board?.[r]?.[c] ?? 0;
@@ -128,7 +127,6 @@ export default function ReplayViewer({ replay, onClose, autoPlay = true }: Repla
       }
     }
 
-    // active piece
     if (state.piece) {
       const shape = getPieceShape(state.piece.type, state.piece.rotation);
       const color = PIECE_COLORS[state.piece.type] ?? '#e2e8f0';
@@ -139,14 +137,20 @@ export default function ReplayViewer({ replay, onClose, autoPlay = true }: Repla
       }
     }
 
-    // board border
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
     ctx.strokeRect(offsetX + 0.5, offsetY + 0.5, boardW - 1, boardH - 1);
   }, [timeline]);
 
-  // playback loop
   useEffect(() => {
     draw();
+  }, [draw]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => draw());
+    observer.observe(canvas);
+    return () => observer.disconnect();
   }, [draw]);
 
   useEffect(() => {
@@ -165,6 +169,7 @@ export default function ReplayViewer({ replay, onClose, autoPlay = true }: Repla
         setUiTime(timeRef.current);
       }
       if (timeRef.current >= timeline.duration) {
+        setUiTime(timeline.duration);
         setPlaying(false);
         return;
       }
@@ -218,41 +223,40 @@ export default function ReplayViewer({ replay, onClose, autoPlay = true }: Repla
     lockCount: 0,
     keyframeCount: 0,
   };
-  const frameState = stateRef.current;
 
   return (
     <div className="min-h-screen bg-background text-foreground">
       <div className="mx-auto max-w-6xl p-4 space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <Button variant="ghost" size="icon" onClick={onClose} aria-label="back">
+            <Button variant="ghost" size="icon" onClick={onClose} aria-label="返回">
               <ArrowLeft className="h-5 w-5" />
             </Button>
             <div>
               <div className="text-lg font-semibold">
-                {meta?.username || 'Player'} · {meta?.gameMode || 'replay'}
+                {meta?.username || '玩家'} · {meta?.gameMode || '回放'}
               </div>
               <div className="text-xs text-muted-foreground">
                 {new Date(meta?.recordedAt || Date.now()).toLocaleString()} ·{' '}
-                {timeline.eventCounters.locks} locks · {timeline.eventCounters.keyframes} keyframes
+                {timeline.eventCounters.locks} 次锁定 · {timeline.eventCounters.keyframes} 个关键帧
               </div>
             </div>
           </div>
           <div className="text-right text-sm">
             <div className="font-mono text-xl">{formatTime(uiTime)} / {formatTime(timeline.duration)}</div>
-            <div className="text-xs text-muted-foreground">{playing ? 'playing' : 'paused'}</div>
+            <div className="text-xs text-muted-foreground">{playing ? '播放中' : '已暂停'}</div>
           </div>
         </div>
 
         <div className="grid gap-4 md:grid-cols-[auto_1fr_auto]">
           <Card className="p-3 space-y-3">
-            <div className="text-xs uppercase tracking-wide text-muted-foreground">Hold</div>
+            <div className="text-xs uppercase tracking-wide text-muted-foreground">暂存</div>
             <PiecePreview type={frameState?.hold ?? null} />
-            <div className="text-xs uppercase tracking-wide text-muted-foreground pt-2">Score</div>
+            <div className="text-xs uppercase tracking-wide text-muted-foreground pt-2">得分</div>
             <div className="font-mono text-2xl">{frameState?.score ?? 0}</div>
-            <div className="text-xs text-muted-foreground">Lines</div>
+            <div className="text-xs text-muted-foreground">行数</div>
             <div className="font-mono text-lg">{frameState?.lines ?? 0}</div>
-            <div className="text-xs text-muted-foreground">Level</div>
+            <div className="text-xs text-muted-foreground">等级</div>
             <div className="font-mono text-lg">{frameState?.level ?? 1}</div>
           </Card>
 
@@ -261,16 +265,16 @@ export default function ReplayViewer({ replay, onClose, autoPlay = true }: Repla
               <canvas ref={canvasRef} className="h-[62vh] max-h-[640px] w-full" />
             </div>
             <div className="flex items-center gap-3">
-              <Button size="icon" onClick={() => setPlaying((value) => !value)} aria-label="play">
+              <Button size="icon" onClick={() => setPlaying((value) => !value)} aria-label={playing ? '暂停' : '播放'}>
                 {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
               </Button>
-              <Button size="icon" variant="ghost" onClick={restart} aria-label="restart">
+              <Button size="icon" variant="ghost" onClick={restart} aria-label="重新播放">
                 <RotateCcw className="h-4 w-4" />
               </Button>
               <Slider
                 className="flex-1"
                 min={0}
-                max={timeline.duration}
+                max={Math.max(timeline.duration, 1)}
                 step={50}
                 value={[uiTime]}
                 onValueChange={seek}
@@ -287,15 +291,15 @@ export default function ReplayViewer({ replay, onClose, autoPlay = true }: Repla
           </div>
 
           <Card className="p-3 space-y-3">
-            <div className="text-xs uppercase tracking-wide text-muted-foreground">Next</div>
+            <div className="text-xs uppercase tracking-wide text-muted-foreground">下一个</div>
             <div className="flex flex-col gap-2">
               {(frameState?.next ?? []).slice(0, 5).map((type, index) => (
                 <PiecePreview key={`${type}-${index}`} type={type} />
               ))}
             </div>
             <div className="border-t border-border pt-3 text-xs text-muted-foreground space-y-1">
-              <div>Final score <span className="font-mono text-foreground">{stats.finalScore}</span></div>
-              <div>Final lines <span className="font-mono text-foreground">{stats.finalLines}</span></div>
+              <div>最终得分 <span className="font-mono text-foreground">{stats.finalScore}</span></div>
+              <div>最终行数 <span className="font-mono text-foreground">{stats.finalLines}</span></div>
               <div>PPS <span className="font-mono text-foreground">{Number(stats.pps || 0).toFixed(2)}</span></div>
               <div>APM <span className="font-mono text-foreground">{Number(stats.apm || 0).toFixed(1)}</span></div>
             </div>

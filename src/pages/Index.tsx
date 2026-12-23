@@ -41,7 +41,6 @@ const Index = () => {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [battleRoomId, setBattleRoomId] = useState<string | null>(null);
   const [pendingRoomCode, setPendingRoomCode] = useState<string | null>(null);
-  const [selectedReplayId, setSelectedReplayId] = useState<string | null>(null);
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const location = useLocation();
@@ -150,8 +149,7 @@ const Index = () => {
   };
 
   const handleWatchReplay = (replayId: string) => {
-    setSelectedReplayId(replayId);
-    setCurrentView('replays');
+    navigate(`/replay/${replayId}`);
   };
 
   const handleViewChange = (view: ViewType) => {

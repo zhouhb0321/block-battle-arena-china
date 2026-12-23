@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -9,23 +10,16 @@ import { ReplayImporter } from './ReplayImporter';
 import { ReplayBrowser } from './replay/ReplayBrowser';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import { ReplayPreparationDialog } from './ReplayPreparationDialog';
-import { ReplayPlayerV4Unified } from './ReplayPlayerV4Unified';
 import { DualReplayComparison } from './DualReplayComparison';
 import type { GameReplay } from '@/utils/gameTypes';
 
 const ReplaySystem: React.FC = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [replays, setReplays] = useState<GameReplay[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [selectedReplayForPreparation, setSelectedReplayForPreparation] = useState<GameReplay | null>(null);
-  const [isPreparationDialogOpen, setIsPreparationDialogOpen] = useState(false);
   const [showOldReplays, setShowOldReplays] = useState(false);
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('grid');
-  
-  // ✅ P0 修复：独立的播放器状态
-  const [playerReplayData, setPlayerReplayData] = useState<any>(null);
-  const [isPlayerOpen, setIsPlayerOpen] = useState(false);
   
   // 对比模式状态
   const [comparisonMode, setComparisonMode] = useState(false);
@@ -180,9 +174,7 @@ const ReplaySystem: React.FC = () => {
         setSelectedForComparison([...selectedForComparison, replay]);
       }
     } else {
-      // 正常播放模式
-      setSelectedReplayForPreparation(replay);
-      setIsPreparationDialogOpen(true);
+      navigate(`/replay/${replay.id}`);
     }
   };
   
@@ -234,21 +226,6 @@ const ReplaySystem: React.FC = () => {
       'ranked': '排位赛'
     };
     return modes[mode] || mode;
-  };
-
-  // ✅ P0 修复：处理播放准备完成
-  const handlePlayReady = (replayData: any) => {
-    console.group('[ReplaySystem] Opening player');
-    console.log('Replay data:', {
-      isV4: isV4Replay(replayData),
-      hasEvents: replayData?.events?.length || replayData?.actions?.length,
-      metadata: replayData?.metadata || replayData?.initialPieceSequence
-    });
-    console.groupEnd();
-    
-    setPlayerReplayData(replayData);
-    setIsPlayerOpen(true);
-    setIsPreparationDialogOpen(false);
   };
 
   // Helper functions for V4 detection - 增强数据检测
@@ -352,11 +329,7 @@ const ReplaySystem: React.FC = () => {
       {viewMode === 'grid' && (
         <ReplayBrowser
           onPlayReplay={(replayId) => {
-            const replay = replays.find(r => r.id === replayId);
-            if (replay) {
-              setSelectedReplayForPreparation(replay);
-              setIsPreparationDialogOpen(true);
-            }
+            navigate(`/replay/${replayId}`);
           }}
         />
       )}
@@ -475,47 +448,6 @@ const ReplaySystem: React.FC = () => {
         </div>
       ) : null}
 
-      {selectedReplayForPreparation && (
-        <ReplayPreparationDialog
-          isOpen={isPreparationDialogOpen}
-          onClose={() => {
-            setIsPreparationDialogOpen(false);
-            setSelectedReplayForPreparation(null);
-          }}
-          replayId={selectedReplayForPreparation.id}
-          replayInfo={{
-            username: selectedReplayForPreparation.playerName || 'Unknown',
-            gameMode: selectedReplayForPreparation.gameMode,
-            finalScore: selectedReplayForPreparation.score,
-            finalLines: selectedReplayForPreparation.lines,
-            durationSeconds: selectedReplayForPreparation.duration / 1000,
-            pps: selectedReplayForPreparation.pps,
-            apm: selectedReplayForPreparation.apm,
-            isPersonalBest: selectedReplayForPreparation.isPersonalBest,
-            createdAt: selectedReplayForPreparation.date
-          }}
-          onPlayReady={handlePlayReady}
-        />
-      )}
-
-      {/* 统一的播放器（不受对话框关闭影响） */}
-      {playerReplayData && isPlayerOpen && isV4Replay(playerReplayData) && (
-        <ReplayPlayerV4Unified
-          key={
-            playerReplayData?.id ||
-            getV4Data(playerReplayData)?.metadata?.replayId ||
-            getV4Data(playerReplayData)?.checksum ||
-            'replay'
-          }
-          replay={getV4Data(playerReplayData)}
-          onClose={() => {
-            setIsPlayerOpen(false);
-            setPlayerReplayData(null); // 彻底清空，避免下次打开时残留旧录像
-          }}
-          autoPlay={true}
-        />
-      )}
-      
       {/* 对比播放器 */}
       {comparisonData && (
         <DualReplayComparison
