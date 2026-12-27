@@ -342,6 +342,10 @@ export const AIBattleGame: React.FC<AIBattleGameProps> = ({ difficulty, format =
     pendingAIRef.current = 0;
     playerMaxCombo.current = 0;
     opponentMaxCombo.current = 0;
+    // 先停掉上一局，避免旧的顶死状态在新序列就绪前立刻再结算一局。
+    setGameStarted(false);
+    playerLogicRef.current.pauseGame();
+    aiLogicRef.current.pauseGame();
     setPendingPlayer(0);
     setPendingAI(0);
     setResultText('');
