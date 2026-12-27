@@ -138,10 +138,10 @@ ON public.match_games
 FOR SELECT 
 USING (winner_id = auth.uid() OR loser_id = auth.uid());
 
-CREATE POLICY "System can insert game records" 
+CREATE POLICY "Service role inserts game records" 
 ON public.match_games 
 FOR INSERT 
-WITH CHECK (TRUE);
+WITH CHECK (auth.role() = 'service_role');
 
 -- compressed_replays policies
 CREATE POLICY "Users can view their own replays" 

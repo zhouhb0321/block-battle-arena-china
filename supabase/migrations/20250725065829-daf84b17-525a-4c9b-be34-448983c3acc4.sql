@@ -138,11 +138,11 @@ ON public.security_events
 FOR SELECT 
 USING (public.is_admin(auth.uid()));
 
--- System can insert security events
-CREATE POLICY "System can insert security events" 
+-- Only service role inserts security events (edge functions / triggers use service role)
+CREATE POLICY "Service role inserts security events" 
 ON public.security_events 
 FOR INSERT 
-WITH CHECK (true);
+WITH CHECK (auth.role() = 'service_role');
 
 -- 9. Create trigger to log security-sensitive changes
 CREATE OR REPLACE FUNCTION public.log_security_event()

@@ -27,20 +27,25 @@ DROP POLICY IF EXISTS "Authenticated users can view all advertisements" ON adver
 
 -- 6. Fix overly permissive INSERT policies
 DROP POLICY IF EXISTS "System can insert battle records" ON battle_records;
-CREATE POLICY "Authenticated can insert battle records" ON battle_records
-  FOR INSERT TO public WITH CHECK (auth.role() = 'authenticated');
+DROP POLICY IF EXISTS "Authenticated can insert battle records" ON battle_records;
+DROP POLICY IF EXISTS "Service role inserts battle records" ON battle_records;
+CREATE POLICY "Service role inserts battle records" ON battle_records
+  FOR INSERT TO public WITH CHECK (auth.role() = 'service_role');
 
 DROP POLICY IF EXISTS "System can insert game records" ON match_games;
-CREATE POLICY "Authenticated can insert game records" ON match_games
-  FOR INSERT TO public WITH CHECK (auth.role() = 'authenticated');
+DROP POLICY IF EXISTS "Authenticated can insert game records" ON match_games;
+DROP POLICY IF EXISTS "Service role inserts game records" ON match_games;
+CREATE POLICY "Service role inserts game records" ON match_games
+  FOR INSERT TO public WITH CHECK (auth.role() = 'service_role');
 
 DROP POLICY IF EXISTS "System can insert security events" ON security_events;
-CREATE POLICY "Authenticated or service can insert security events" ON security_events
-  FOR INSERT TO public WITH CHECK (auth.uid() IS NOT NULL OR auth.role() = 'service_role');
+DROP POLICY IF EXISTS "Authenticated or service can insert security events" ON security_events;
+DROP POLICY IF EXISTS "Service role inserts security events" ON security_events;
+CREATE POLICY "Service role inserts security events" ON security_events
+  FOR INSERT TO public WITH CHECK (auth.role() = 'service_role');
 
 DROP POLICY IF EXISTS "System can insert user badges" ON user_badges;
-CREATE POLICY "Authenticated can insert user badges" ON user_badges
-  FOR INSERT TO public WITH CHECK (auth.role() = 'authenticated');
+DROP POLICY IF EXISTS "Authenticated can insert user badges" ON user_badges;
 
 DROP POLICY IF EXISTS "Anyone can insert user session logs" ON user_session_logs;
 CREATE POLICY "Authenticated can insert session logs" ON user_session_logs

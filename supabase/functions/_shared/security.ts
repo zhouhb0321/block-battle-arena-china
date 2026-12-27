@@ -85,6 +85,92 @@ export function requireServiceRole(req: Request): void {
   }
 }
 
+/** Cron jobs or internal callers: service role or KEEP_ALIVE_CRON_SECRET bearer. */
+export function requireCronOrServiceRole(req: Request): void {
+  try {
+    requireServiceRole(req);
+    return;
+  } catch {
+    // continue
+  }
+  const secret = Deno.env.get('KEEP_ALIVE_CRON_SECRET') ?? '';
+  const authHeader = req.headers.get('Authorization');
+  if (secret && authHeader === `Bearer ${secret}`) return;
+  throw new HttpError('Forbidden', 403);
+}
+
+const MAX_VALIDATE_REPLAY_BYTES = 2_000_000;
+
+export async function readJsonBodyLimited(req: Request, maxBytes = MAX_VALIDATE_REPLAY_BYTES): Promise<unknown> {
+  const raw = await req.text();
+  if (raw.length > maxBytes) {
+    throw new HttpError('Request body too large', 413);
+  }
+  if (!raw.trim()) return {};
+  return JSON.parse(raw);
+}
+
+/** Per-user rate limit using auth_rate_limits (service role writes). */
+export async function assertUserRateLimit(
+  serviceSupabase: SupabaseClient,
+  req: Request,
+  userId: string,
+  attemptType: string,
+  maxAttempts: number,
+  windowMs: number,
+): Promise<void> {
+  const ip = getTrustedClientIp(req);
+  const now = new Date();
+
+  const { data: existing } = await serviceSupabase
+    .from('auth_rate_limits')
+    .select('*')
+    .eq('attempt_type', attemptType)
+    .eq('ip_address', ip)
+    .eq('identifier', userId)
+    .maybeSingle();
+
+  if (existing) {
+    if (existing.blocked_until && new Date(existing.blocked_until) > now) {
+      throw new HttpError('Too many requests', 429);
+    }
+    const firstAt = new Date(existing.first_attempt).getTime();
+    if (now.getTime() - firstAt > windowMs) {
+      await serviceSupabase.from('auth_rate_limits').update({
+        attempts: 1,
+        first_attempt: now.toISOString(),
+        last_attempt: now.toISOString(),
+        blocked_until: null,
+      }).eq('id', existing.id);
+      return;
+    }
+    const next = (existing.attempts ?? 0) + 1;
+    if (next > maxAttempts) {
+      const blockedUntil = new Date(now.getTime() + windowMs).toISOString();
+      await serviceSupabase.from('auth_rate_limits').update({
+        attempts: next,
+        last_attempt: now.toISOString(),
+        blocked_until: blockedUntil,
+      }).eq('id', existing.id);
+      throw new HttpError('Too many requests', 429);
+    }
+    await serviceSupabase.from('auth_rate_limits').update({
+      attempts: next,
+      last_attempt: now.toISOString(),
+    }).eq('id', existing.id);
+    return;
+  }
+
+  await serviceSupabase.from('auth_rate_limits').insert({
+    ip_address: ip,
+    attempt_type: attemptType,
+    identifier: userId,
+    attempts: 1,
+    first_attempt: now.toISOString(),
+    last_attempt: now.toISOString(),
+  });
+}
+
 export function createServiceSupabase(): SupabaseClient {
   return createClient(
     Deno.env.get('SUPABASE_URL') ?? '',

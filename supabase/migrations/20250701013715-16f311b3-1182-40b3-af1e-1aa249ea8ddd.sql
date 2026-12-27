@@ -145,9 +145,9 @@ CREATE POLICY "Users can view their battle records"
   ON public.battle_records FOR SELECT 
   USING (winner_id = auth.uid() OR loser_id = auth.uid());
 
-CREATE POLICY "System can insert battle records" 
+CREATE POLICY "Service role inserts battle records" 
   ON public.battle_records FOR INSERT 
-  WITH CHECK (true);
+  WITH CHECK (auth.role() = 'service_role');
 
 -- 联盟策略
 CREATE POLICY "Anyone can view league seasons" 
