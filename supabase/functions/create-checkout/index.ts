@@ -1,11 +1,12 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import Stripe from "https://esm.sh/stripe@18.5.0";
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
-};
+import {
+  corsHeaders,
+  getPublicAppUrl,
+  HttpError,
+  jsonResponse,
+} from '../_shared/security.ts';
 
 const PRICE_IDS: Record<string, string> = {
   "basic-monthly": "price_1T961qF4CYq82E9ikhWvVEsG",
@@ -47,6 +48,8 @@ serve(async (req) => {
       await stripe.customers.update(customerId, { metadata: { user_id: user.id } });
     }
 
+    const appUrl = getPublicAppUrl();
+
     const session = await stripe.checkout.sessions.create({
       client_reference_id: user.id,
       metadata: { user_id: user.id },
@@ -55,19 +58,16 @@ serve(async (req) => {
       customer_email: customerId ? undefined : user.email,
       line_items: [{ price: priceId, quantity: 1 }],
       mode: "subscription",
-      success_url: `${req.headers.get("origin")}/?subscription=success`,
-      cancel_url: `${req.headers.get("origin")}/?subscription=cancelled`,
+      success_url: `${appUrl}/?subscription=success`,
+      cancel_url: `${appUrl}/?subscription=cancelled`,
     });
 
-    return new Response(JSON.stringify({ url: session.url }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-      status: 200,
-    });
+    return jsonResponse({ url: session.url });
   } catch (error) {
+    if (error instanceof HttpError) {
+      return jsonResponse({ error: error.message }, error.status);
+    }
     const msg = error instanceof Error ? error.message : String(error);
-    return new Response(JSON.stringify({ error: msg }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-      status: 500,
-    });
+    return jsonResponse({ error: msg }, 500);
   }
 });

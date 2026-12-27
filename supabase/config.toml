@@ -4,6 +4,12 @@ project_id = "wcwnyvoezudyxiayyzek"
 verify_jwt = false
 
 [functions.fetch-jstris-replay]
+verify_jwt = true
+
+[functions.bot-controller]
+verify_jwt = true
+
+[functions.auth-rate-limit]
 verify_jwt = false
 
 [functions.create-checkout]
