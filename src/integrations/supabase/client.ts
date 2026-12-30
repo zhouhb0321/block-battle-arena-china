@@ -1,20 +1,30 @@
 // Supabase client.
 import { createClient } from '@supabase/supabase-js';
+import {
+  SUPABASE_DEFAULT_ANON_KEY,
+  SUPABASE_DEFAULT_URL,
+} from '@/config/supabase.defaults';
 import type { Database } from './types';
 
-const configuredUrl = import.meta.env.VITE_SUPABASE_URL;
+const configuredUrl = import.meta.env.VITE_SUPABASE_URL || SUPABASE_DEFAULT_URL;
 // Support both the legacy anon key name and the newer publishable key name.
 const configuredAnonKey =
-  import.meta.env.VITE_SUPABASE_ANON_KEY ?? import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  import.meta.env.VITE_SUPABASE_ANON_KEY ??
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ??
+  SUPABASE_DEFAULT_ANON_KEY;
+
+const hasExplicitEnv = Boolean(
+  import.meta.env.VITE_SUPABASE_URL &&
+    (import.meta.env.VITE_SUPABASE_ANON_KEY || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY),
+);
 
 export const supabaseConfigured = Boolean(configuredUrl && configuredAnonKey);
-// 发布构建如果没有带上公开的 Supabase 配置，仍允许游客进入本机试玩。
-export const supabaseUrl = configuredUrl || 'https://placeholder.supabase.co';
-const supabaseAnonKey = configuredAnonKey || 'public-anon-placeholder';
+export const supabaseUrl = configuredUrl;
+const supabaseAnonKey = configuredAnonKey;
 
-if (!supabaseConfigured) {
-  console.warn(
-    'Missing Supabase configuration: online login, rooms, and ranked play stay unavailable until VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are set.',
+if (!hasExplicitEnv && import.meta.env.DEV) {
+  console.info(
+    '[Supabase] Using project defaults from src/config/supabase.defaults.ts (override with VITE_SUPABASE_* in .env).',
   );
 }
 
