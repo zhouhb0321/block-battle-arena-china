@@ -68,12 +68,12 @@ serve(async (req) => {
       console.warn("[stripe-webhook] customer retrieve failed:", err);
     }
 
-    // Fall back to an existing subscribers row matched by Stripe customer id.
-    if (!userId && email) {
+    // Fall back to subscribers row already linked to this Stripe customer id (never by email alone).
+    if (!userId) {
       const { data: existing } = await supabase
         .from('subscribers')
         .select('user_id, email')
-        .eq('email', email)
+        .eq('stripe_customer_id', customerId)
         .maybeSingle();
       userId = existing?.user_id || null;
     }

@@ -1,55 +1,63 @@
-import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
-import Stripe from "https://esm.sh/stripe@18.5.0";
-import { createClient } from "npm:@supabase/supabase-js@2.57.2";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
-};
+import { serve } from 'https://deno.land/std@0.190.0/http/server.ts';
+import Stripe from 'https://esm.sh/stripe@18.5.0';
+import { createClient } from 'npm:@supabase/supabase-js@2.57.2';
+import {
+  assertStripeCustomerOwnedByUser,
+  assertUserEmailVerified,
+  getStoredStripeCustomerId,
+} from '../_shared/billing.ts';
+import {
+  corsHeaders,
+  HttpError,
+  jsonResponse,
+  requireAuthUser,
+} from '../_shared/security.ts';
 
 const PRODUCT_TIERS: Record<string, string> = {
-  "prod_U7Khy2dWGT2wzQ": "basic",
-  "prod_U7KhzaJWFtQZuI": "basic",
+  prod_U7Khy2dWGT2wzQ: 'basic',
+  prod_U7KhzaJWFtQZuI: 'basic',
 };
 
 serve(async (req) => {
-  if (req.method === "OPTIONS") {
+  if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
   }
 
   const supabaseClient = createClient(
-    Deno.env.get("SUPABASE_URL") ?? "",
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
-    { auth: { persistSession: false } }
+    Deno.env.get('SUPABASE_URL') ?? '',
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
+    { auth: { persistSession: false } },
   );
 
   try {
-    const stripeKey = Deno.env.get("STRIPE_SECRET_KEY");
-    if (!stripeKey) throw new Error("STRIPE_SECRET_KEY is not set");
+    const stripeKey = Deno.env.get('STRIPE_SECRET_KEY');
+    if (!stripeKey) throw new Error('STRIPE_SECRET_KEY is not set');
 
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader) throw new Error("No authorization header provided");
+    const { user } = await requireAuthUser(req);
+    assertUserEmailVerified(user);
 
-    const token = authHeader.replace("Bearer ", "");
-    const { data: userData, error: userError } = await supabaseClient.auth.getUser(token);
-    if (userError) throw new Error(`Authentication error: ${userError.message}`);
-    const user = userData.user;
-    if (!user?.email) throw new Error("User not authenticated or email not available");
+    const customerId = await getStoredStripeCustomerId(supabaseClient, user.id);
+    if (!customerId) {
+      const { data: row } = await supabaseClient
+        .from('subscribers')
+        .select('subscribed, subscription_tier, subscription_end')
+        .eq('user_id', user.id)
+        .maybeSingle();
 
-    const stripe = new Stripe(stripeKey, { apiVersion: "2025-08-27.basil" });
-    const customers = await stripe.customers.list({ email: user.email, limit: 1 });
-
-    if (customers.data.length === 0) {
-      return new Response(JSON.stringify({ subscribed: false }), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-        status: 200,
+      return jsonResponse({
+        subscribed: Boolean(row?.subscribed),
+        subscription_tier: row?.subscription_tier ?? null,
+        subscription_end: row?.subscription_end ?? null,
+        product_id: null,
       });
     }
 
-    const customerId = customers.data[0].id;
+    const stripe = new Stripe(stripeKey, { apiVersion: '2025-08-27.basil' });
+    await assertStripeCustomerOwnedByUser(stripe, customerId, user.id);
+
     const subscriptions = await stripe.subscriptions.list({
       customer: customerId,
-      status: "active",
+      status: 'active',
       limit: 1,
     });
 
@@ -62,12 +70,10 @@ serve(async (req) => {
       const subscription = subscriptions.data[0];
       subscriptionEnd = new Date(subscription.current_period_end * 1000).toISOString();
       productId = subscription.items.data[0].price.product as string;
-      subscriptionTier = PRODUCT_TIERS[productId] || "basic";
+      subscriptionTier = PRODUCT_TIERS[productId] || 'basic';
 
-      // Sync to subscribers table
-      await supabaseClient
-        .from("subscribers")
-        .upsert({
+      await supabaseClient.from('subscribers').upsert(
+        {
           user_id: user.id,
           email: user.email,
           subscribed: true,
@@ -75,24 +81,23 @@ serve(async (req) => {
           subscription_end: subscriptionEnd,
           stripe_customer_id: customerId,
           updated_at: new Date().toISOString(),
-        }, { onConflict: "user_id" });
+        },
+        { onConflict: 'user_id' },
+      );
     }
 
-    return new Response(JSON.stringify({
+    return jsonResponse({
       subscribed: hasActiveSub,
       subscription_tier: subscriptionTier,
       subscription_end: subscriptionEnd,
       product_id: productId,
-    }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-      status: 200,
     });
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
-    console.error("[CHECK-SUBSCRIPTION] ERROR:", msg);
-    return new Response(JSON.stringify({ error: msg }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-      status: 500,
-    });
+    console.error('[CHECK-SUBSCRIPTION] ERROR:', msg);
+    if (error instanceof HttpError) {
+      return jsonResponse({ error: error.message }, error.status);
+    }
+    return jsonResponse({ error: msg }, 500);
   }
 });

@@ -205,9 +205,10 @@ const RankedMatchmakingSystem: React.FC<RankedMatchmakingSystemProps> = ({ onSta
     };
 
     const wsBase = supabaseUrl.replace(/^http/, 'ws');
-    const socket = new WebSocket(`${wsBase}/functions/v1/ranked-matchmaking?access_token=${encodeURIComponent(token)}`);
+    const socket = new WebSocket(`${wsBase}/functions/v1/ranked-matchmaking`);
     socketRef.current = socket;
     let opened = false;
+    let queueJoined = false;
     const fallbackTimer = window.setTimeout(() => {
       if (!opened) {
         try { socket.close(); } catch { /* ignore */ }
@@ -215,7 +216,9 @@ const RankedMatchmakingSystem: React.FC<RankedMatchmakingSystemProps> = ({ onSta
       }
     }, 2500);
 
-    socket.onopen = () => {
+    const beginQueueAfterAuth = () => {
+      if (queueJoined) return;
+      queueJoined = true;
       opened = true;
       window.clearTimeout(fallbackTimer);
       setSocketConnected(true);
@@ -227,9 +230,16 @@ const RankedMatchmakingSystem: React.FC<RankedMatchmakingSystemProps> = ({ onSta
       }, 3000);
     };
 
+    socket.onopen = () => {
+      socket.send(JSON.stringify({ type: 'auth', access_token: token }));
+    };
+
     socket.onmessage = (event) => {
       try {
         const message = JSON.parse(event.data);
+        if (message.type === 'auth_ok' || message.type === 'connected') {
+          beginQueueAfterAuth();
+        }
         switch (message.type) {
           case 'queue_update':
             setQueueStats({

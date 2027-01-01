@@ -234,33 +234,50 @@ serve(async (req) => {
   if (upgrade.toLowerCase() !== 'websocket') {
     return new Response('Expected WebSocket connection', { status: 426 });
   }
-  const url = new URL(req.url);
-  const authHeader = req.headers.get('Authorization') || '';
-  const token = url.searchParams.get('access_token')
-    || (authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '');
-  if (!token) return new Response('Missing access token', { status: 401 });
-  const { data: userData, error: userError } = await rankedQueue['supabase'].auth.getUser(token);
-  const user = userData?.user;
-  if (userError || !user) return new Response('Invalid access token', { status: 401 });
-  const username = (user.user_metadata as any)?.username || user.email?.split('@')[0] || 'Player';
-
   const { socket, response } = Deno.upgradeWebSocket(req);
+  let user: { id: string; user_metadata?: Record<string, unknown>; email?: string } | null = null;
+  const authDeadline = Date.now() + 15_000;
+
+  const usernameFor = (u: NonNullable<typeof user>) =>
+    (u.user_metadata as any)?.username || u.email?.split('@')[0] || 'Player';
+
+  socket.onopen = () => {
+    rankedQueue['send'](socket, { type: 'auth_required' });
+  };
+
   socket.onmessage = (event) => {
     try {
       const message = JSON.parse(event.data);
+      if (!user) {
+        if (Date.now() > authDeadline) {
+          socket.close(4001, 'Auth timeout');
+          return;
+        }
+        if (message.type !== 'auth' || typeof message.access_token !== 'string' || !message.access_token.trim()) {
+          socket.close(4001, 'Auth required');
+          return;
+        }
+        void rankedQueue['supabase'].auth.getUser(message.access_token.trim()).then(({ data, error }) => {
+          if (error || !data?.user) {
+            socket.close(4001, 'Invalid access token');
+            return;
+          }
+          user = data.user;
+          rankedQueue['send'](socket, { type: 'auth_ok', userId: user.id, queueSize: 0 });
+          rankedQueue['send'](socket, { type: 'connected', userId: user.id, queueSize: 0 });
+        });
+        return;
+      }
       if (message.type === 'ping') {
         rankedQueue['send'](socket, { type: 'pong', pingId: message.pingId });
       } else if (message.type === 'join_queue') {
-        void rankedQueue.joinQueue(user.id, socket, username);
+        void rankedQueue.joinQueue(user.id, socket, usernameFor(user));
       } else if (message.type === 'leave_queue') {
         rankedQueue.leaveQueue(user.id);
       }
     } catch (err) {
       console.error('[ranked] bad message:', err);
     }
-  };
-  socket.onopen = () => {
-    rankedQueue['send'](socket, { type: 'connected', userId: user.id, queueSize: 0 });
   };
   return response;
 });

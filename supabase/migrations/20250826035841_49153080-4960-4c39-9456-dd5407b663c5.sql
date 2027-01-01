@@ -57,21 +57,7 @@ USING (
     )
 );
 
--- Restrictive update policy 
-CREATE POLICY "Users can update non-sensitive subscription fields" 
-ON public.subscribers FOR UPDATE 
-USING (
-    auth.uid() IS NOT NULL AND (
-        user_id = auth.uid() OR 
-        (email = auth.email() AND user_id IS NULL)
-    )
-) 
-WITH CHECK (
-    auth.uid() IS NOT NULL AND (
-        user_id = auth.uid() OR 
-        (email = auth.email() AND user_id IS NULL)
-    )
-);
+-- Billing/subscription rows are updated only by service_role (e.g. Stripe webhook), not clients.
 
 -- 3. Add admin-only policy for administrative access using the existing function
 CREATE POLICY "Admins can view all subscriptions for management" 

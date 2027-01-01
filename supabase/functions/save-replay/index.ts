@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { HttpError, MAX_SAVE_REPLAY_BYTES, readJsonBodyLimited } from '../_shared/security.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -282,10 +283,18 @@ serve(async (req) => {
         { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
-    const body = await req.json();
+    let body: Record<string, unknown>;
+    try {
+      body = (await readJsonBodyLimited(req, MAX_SAVE_REPLAY_BYTES)) as Record<string, unknown>;
+    } catch (err) {
+      const status = err instanceof HttpError ? err.status : 400;
+      const message = err instanceof HttpError ? err.message : 'Invalid request body';
+      return new Response(JSON.stringify({ valid: false, saved: false, errors: [message], warnings: [] }),
+        { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
     const replayData = body?.replayData;
     const binaryBase64 = body?.compressedActions as string | undefined;
-    const extra = body?.meta || {};
+    const extra = (body?.meta || {}) as Record<string, unknown>;
     if (!replayData || !binaryBase64) {
       return new Response(JSON.stringify({ valid: false, saved: false, errors: ['replayData and compressedActions are required'], warnings: [] }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });

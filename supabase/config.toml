@@ -35,3 +35,6 @@ verify_jwt = false
 
 [functions.ranked-matchmaking]
 verify_jwt = false
+
+[functions.update-league-ranking]
+verify_jwt = false
