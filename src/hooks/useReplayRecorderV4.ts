@@ -10,6 +10,9 @@ import type { V4ReplayData, V4Event, V4LockEvent, V4KeyframeEvent } from '@/util
 import { ReplayOpcode, InputAction } from '@/utils/replayV4/types';
 import { encodeV4Replay, validateV4Replay, decodeV4Replay } from '@/utils/replayV4/codec';
 import { evaluateReplaySaveConditions, type SaveEvaluationResult } from '@/utils/replaySaveConditions';
+import { replayHasColumn } from '@/utils/replaySchema';
+import { replayRowMatchesPayload } from '@/utils/replayIntegrity';
+import { clearLocalReplay, saveLocalReplay } from '@/replay/localReplayStore';
 
 interface RecorderSettings {
   das: number;
@@ -62,6 +65,7 @@ export function useReplayRecorderV4() {
     startTimeRef.current = Date.now();
     lockCountRef.current = 0;
     lastKeyframeTimeRef.current = 0;  // Reset KEYFRAME time tracking
+    clearLocalReplay();
     
     // ✅ 过滤并验证方块类型
     const validTypes = ['I', 'O', 'T', 'S', 'Z', 'J', 'L'];
@@ -346,45 +350,7 @@ export function useReplayRecorderV4() {
     });
     
     setIsRecording(false);
-    
-    // Verify user authentication before saving
-    const { data: { user: currentUser }, error: authError } = await supabase.auth.getUser();
-    
-    if (authError || !currentUser) {
-      console.error('[RecorderV4] ❌ User not authenticated:', authError);
-      toast.error('无法保存录像', {
-        description: '用户未登录或会话已过期'
-      });
-      return { saved: false };
-    }
-    
-    console.log('[RecorderV4] User authenticated:', {
-      userId: currentUser.id,
-      email: currentUser.email
-    });
-    
-    // ===== NEW: Evaluate save conditions =====
-    const saveEvaluation = await evaluateReplaySaveConditions(
-      gameMode,
-      {
-        score: gameStats.score,
-        duration: gameStats.duration,
-        lines: gameStats.lines
-      },
-      currentUser.id,
-      roomContext
-    );
-    
-    console.log('[RecorderV4] Save evaluation result:', saveEvaluation);
-    
-    if (!saveEvaluation.shouldSave) {
-      console.log('[RecorderV4] ℹ️ Replay not saved:', saveEvaluation.reason);
-      toast.info('录像未保存', {
-        description: saveEvaluation.reason
-      });
-      return { saved: false };
-    }
-    
+
     // Add END event
     const timestamp = Date.now() - startTimeRef.current;
     eventsRef.current.push({
@@ -587,6 +553,39 @@ export function useReplayRecorderV4() {
       }
       const base64String = btoa(binaryString);
       console.log('[RecorderV4] Base64 encoded, length:', base64String.length, 'starts with:', base64String.substring(0, 20));
+
+      replayData.checksum = extractedChecksum;
+      saveLocalReplay(replayData);
+
+      const { data: { user: currentUser } } = await supabase.auth.getUser();
+      if (!currentUser) {
+        console.log('[RecorderV4] Local replay ready; cloud save skipped because the player is not signed in');
+        toast.info('本局录像已保存在本地', {
+          description: '可立即观看回放。登录后才会上传到云端。'
+        });
+        return { saved: false };
+      }
+
+      const saveEvaluation = await evaluateReplaySaveConditions(
+        gameMode,
+        {
+          score: gameStats.score,
+          duration: gameStats.duration,
+          lines: gameStats.lines
+        },
+        currentUser.id,
+        roomContext
+      );
+
+      console.log('[RecorderV4] Save evaluation result:', saveEvaluation);
+
+      if (!saveEvaluation.shouldSave) {
+        console.log('[RecorderV4] Local replay ready; cloud save skipped:', saveEvaluation.reason);
+        toast.info('本局录像已保存在本地', {
+          description: saveEvaluation.reason
+        });
+        return { saved: false };
+      }
       
       // Upload through the save-replay Edge Function: it validates the JSON and
       // the binary payload, then writes with the service role so the row is
@@ -602,15 +601,82 @@ export function useReplayRecorderV4() {
         },
       });
 
+      let savedReplayId = saveResponse?.replayId as string | undefined;
       if (error || !saveResponse?.saved) {
-        const message = (saveResponse?.errors as string[] | undefined)?.join('; ')
-          || error?.message
-          || '回放校验或保存失败';
-        console.error('[RecorderV4] Save failed:', { error, saveResponse });
-        toast.error('录像保存失败', { description: message });
-        return { saved: false };
+        const functionMissing = /not found|404|Failed to send/i.test(error?.message || '');
+        if (!functionMissing) {
+          const message = (saveResponse?.errors as string[] | undefined)?.join('; ')
+            || error?.message
+            || '回放校验或保存失败';
+          console.error('[RecorderV4] Save failed:', { error, saveResponse });
+          toast.error('录像保存失败', { description: message });
+          return { saved: false };
+        }
+
+        const { data: sessionData } = await supabase.auth.getSession();
+        const userId = sessionData.session?.user?.id;
+        if (!userId) {
+          toast.info('本局录像已保存在本地', { description: '登录后才能上传正式成绩' });
+          return { saved: false };
+        }
+
+        const { data: validation } = await supabase.functions.invoke('validate-replay', {
+          body: { replayData },
+        });
+        if (validation && validation.valid === false) {
+          toast.error('录像保存失败', { description: (validation.errors || []).join('; ') || '回放校验失败' });
+          return { saved: false };
+        }
+
+        const insertRow: Record<string, unknown> = {
+          user_id: userId,
+          username: replayData.metadata.username || 'Player',
+          game_mode: replayData.metadata.gameMode,
+          version: '4.0',
+          compressed_actions: base64String,
+          actions_count: replayData.events.length,
+          place_actions_count: replayData.stats.lockCount,
+          final_score: replayData.stats.finalScore,
+          final_lines: replayData.stats.finalLines,
+          final_level: replayData.stats.finalLevel,
+          pps: replayData.stats.pps,
+          apm: replayData.stats.apm,
+          duration_seconds: Math.floor(replayData.stats.duration / 1000),
+          seed: replayData.metadata.seed,
+          game_settings: replayData.metadata.settings || {},
+          checksum: extractedChecksum,
+          is_playable: true,
+          save_category: saveEvaluation.category,
+        };
+        if (await replayHasColumn('is_verified')) {
+          insertRow.is_verified = false;
+        }
+
+        const payloadOk = await replayRowMatchesPayload({
+          version: '4.0',
+          checksum: extractedChecksum,
+          compressed_actions: base64String,
+          final_score: replayData.stats.finalScore,
+          final_lines: replayData.stats.finalLines,
+          duration_seconds: Math.floor(replayData.stats.duration / 1000),
+        });
+        if (!payloadOk) {
+          toast.error('录像保存失败', { description: '成绩与录像内容不一致' });
+          return { saved: false };
+        }
+
+        const { data: inserted, error: insertError } = await supabase
+          .from('compressed_replays')
+          .insert(insertRow)
+          .select('id')
+          .single();
+        if (insertError || !inserted?.id) {
+          toast.error('录像保存失败', { description: insertError?.message || '无法写入回放' });
+          return { saved: false };
+        }
+        savedReplayId = inserted.id;
       }
-      const data = { id: saveResponse.replayId as string };
+      const data = { id: savedReplayId as string };
       
       console.log('[RecorderV4] ✅ Replay saved successfully:', {
         id: data.id,
@@ -638,8 +704,8 @@ export function useReplayRecorderV4() {
       return {
         saved: true,
         replayId: data.id,
-        isNewRecord: Boolean(saveResponse.isNewRecord),
-        saveCategory: (saveResponse.saveCategory as string) || saveEvaluation.category
+        isNewRecord: Boolean(saveResponse?.isNewRecord),
+        saveCategory: (saveResponse?.saveCategory as string) || saveEvaluation.category
       };
       
     } catch (err) {

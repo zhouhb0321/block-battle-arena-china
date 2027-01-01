@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useRef, useState } from 'react';
+import React, { createContext, useContext, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useGameLogic } from '@/hooks/useGameLogic';
 import { useUserSettings } from '@/hooks/useUserSettings';
 import type { GameMode, GameSettings, GameStats } from '@/utils/gameTypes';
@@ -36,6 +37,7 @@ export const TetrisGameProvider: React.FC<TetrisGameProviderProps> = ({
   onRestart,
 }) => {
   const { settings } = useUserSettings();
+  const navigate = useNavigate();
   const keyboardLoopRef = useRef<number | null>(null);
   const gameSettings: GameSettings = React.useMemo(() => ({
       enableGhost: settings.enableGhost,
@@ -82,6 +84,7 @@ export const TetrisGameProvider: React.FC<TetrisGameProviderProps> = ({
         gameMode={gameMode.displayName}
         onRestart={onRestart}
         onBackToMenu={onBackToMenu}
+        onWatchReplay={() => navigate('/replay/local')}
         isEndlessMode={gameMode.id === 'endless'}
         isNewRecord={gameLogic.isNewRecord}
       />

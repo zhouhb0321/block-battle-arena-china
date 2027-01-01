@@ -8,6 +8,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { toast } from 'sonner';
+import { replayHasColumn } from '@/utils/replaySchema';
 
 interface ReplayBrowserProps {
   onPlayReplay: (replayId: string) => void;
@@ -122,6 +123,13 @@ export const ReplayBrowser: React.FC<ReplayBrowserProps> = ({ onPlayReplay }) =>
   };
 
   const handleTogglePublic = async (replay: any) => {
+    const sharingReady = await replayHasColumn('share_token') && await replayHasColumn('is_public');
+    if (!sharingReady) {
+      const url = `${window.location.origin}/replay/${replay.id}`;
+      navigator.clipboard.writeText(url);
+      toast.success(t('replay.linkCopied'));
+      return;
+    }
     const nextPublic = !replay.is_public;
     const update: Record<string, any> = { is_public: nextPublic };
     if (nextPublic && !replay.share_token) {

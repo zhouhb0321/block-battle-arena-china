@@ -1,15 +1,30 @@
 // Supabase client.
 import { createClient } from '@supabase/supabase-js';
+import {
+  SUPABASE_DEFAULT_ANON_KEY,
+  SUPABASE_DEFAULT_URL,
+} from '@/config/supabase.defaults';
 import type { Database } from './types';
 
-export const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+const configuredUrl = import.meta.env.VITE_SUPABASE_URL || SUPABASE_DEFAULT_URL;
 // Support both the legacy anon key name and the newer publishable key name.
-const supabaseAnonKey =
-  import.meta.env.VITE_SUPABASE_ANON_KEY ?? import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+const configuredAnonKey =
+  import.meta.env.VITE_SUPABASE_ANON_KEY ??
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ??
+  SUPABASE_DEFAULT_ANON_KEY;
 
-if (!supabaseUrl || !supabaseAnonKey) {
-  throw new Error(
-    'Missing Supabase configuration: set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (or VITE_SUPABASE_PUBLISHABLE_KEY) in your environment.',
+const hasExplicitEnv = Boolean(
+  import.meta.env.VITE_SUPABASE_URL &&
+    (import.meta.env.VITE_SUPABASE_ANON_KEY || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY),
+);
+
+export const supabaseConfigured = Boolean(configuredUrl && configuredAnonKey);
+export const supabaseUrl = configuredUrl;
+const supabaseAnonKey = configuredAnonKey;
+
+if (!hasExplicitEnv && import.meta.env.DEV) {
+  console.info(
+    '[Supabase] Using project defaults from src/config/supabase.defaults.ts (override with VITE_SUPABASE_* in .env).',
   );
 }
 

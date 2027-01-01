@@ -1,6 +1,24 @@
-# Block Battle Arena
+# 方块竞技场 · Block Battle Arena
 
-Global multiplayer block-puzzle platform: 1v1 duels, 8-player battle royale, team battles, custom rooms, replays and ranked seasons (real-time matchmaking + Glicko-2 ratings).
+落块对战项目。默认入口是原有大厅，不是独立小游戏。
+
+## 本机试玩
+
+```bash
+npm ci
+npm run dev
+```
+
+打开 http://localhost:8080/ 。
+
+- 游客可直接开始 **攻防对决**、**竞速对决**、**限时积分对决**、**三项巡回**。对手是本机陪练，双方使用同一方块序列。
+- 攻防对决使用现有消行攻击和垃圾行，三局两胜。
+- 单机冲刺、限时、无尽、练习、设置和排行榜入口仍在。
+- 联机房间、排位、组队、回放上传需要登录，并依赖已配置的 Supabase 与对战函数。本机试玩不代表这些线上能力已经验收。
+
+本机成绩只存在当前浏览器会话和原有本地记录中，可被修改，不能作为正式排名或收费依据。
+
+## 技术栈
 
 - Web: https://blockbattle.gg
 - Stack: Vite + React 18 + TypeScript + Tailwind + shadcn/ui
@@ -11,7 +29,7 @@ Global multiplayer block-puzzle platform: 1v1 duels, 8-player battle royale, tea
 
 ```bash
 npm install
-cp .env.example .env   # fill Supabase URL + anon key
+cp .env.example .env   # 仅联机大厅需要填写 Supabase URL 与公开 key
 npm run dev            # http://localhost:8080
 ```
 
@@ -27,45 +45,15 @@ npm run dev            # http://localhost:8080
 | `npm run test` | Vitest (unit tests) |
 | `npm run ci` | typecheck + lint + test + build (matches CI) |
 
-## Code quality
-
-- `npm run lint` reports 0 errors; remaining warnings are historical `any`
-  annotations that are tracked but do not block CI.
-- The bundle is code-split (route-level `lazy()` + vendor `manualChunks`), so
-  the home screen only downloads the app + the vendors it needs.
-- Feature-level docs live in `docs/` — see `RELEASE_CHECKLIST.md` before
-  shipping and `BETA_TEST_PLAN.md` for the test matrix.
-
 ## Environment variables
 
 See `.env.example`. Only `VITE_*` variables are exposed to the browser. Never put a Supabase service-role key or a payment secret in a `VITE_*` variable.
 
-Payment secrets and webhooks live in Supabase Edge Function secrets (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`). The client only receives public tokens.
-
-## Deployment
-
-- Vercel project: `block-battle` (framework: Vite, output: `dist`)
-- `vercel.json` provides SPA fallback and security headers
-- Production domain: `blockbattle.gg`
-
-## Realtime architecture (in progress)
-
-Current: Supabase Edge Function WebSocket relay with a server-side match
-state machine (waiting → countdown → playing → paused → round_over/finished).
-Connections carry a JWT; the server derives `userId` from the token and
-validates room membership before granting a socket. The server also issues the
-shared piece seed for each round and computes match outcomes + Glicko-2 rating
-updates (see `supabase/functions/battle-websocket/index.ts` and
-`supabase/functions/ranked-matchmaking/index.ts`).
-
-Target: region-aware rooms on Cloudflare Durable Objects, to remove the
-single-instance in-memory room state limitation.
-
 ## Compliance notes
 
 - Do not use the Tetris trademark in product name, metadata or marketing.
-- Only ship audio you have licensed. The previous placeholder track was removed.
-- Age gate is 13+. Add COPPA/GDPR-K handling before targeting younger users.
+- Only ship audio you have licensed.
+- Age gate is 13+.
 
 ## License
 

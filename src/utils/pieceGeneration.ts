@@ -112,6 +112,21 @@ export const generateRandomPiece = (): TetrominoType => {
   return piece;
 };
 
+export const buildPieceSequence = (seed: string, length = 280): string[] => {
+  const random = new SeededRandom(seed);
+  const sequence: string[] = [];
+  const types = Object.keys(TETROMINO_TYPES);
+  while (sequence.length < length) {
+    const bag = [...types];
+    for (let i = bag.length - 1; i > 0; i--) {
+      const j = Math.floor(random.next() * (i + 1));
+      [bag[i], bag[j]] = [bag[j], bag[i]];
+    }
+    sequence.push(...bag);
+  }
+  return sequence.slice(0, length);
+};
+
 // 重置7-bag系统（游戏重新开始时调用）
 export const resetSevenBag = (seed?: string): void => {
   if (seed) {

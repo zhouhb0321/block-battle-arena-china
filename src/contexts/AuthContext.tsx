@@ -334,6 +334,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         setLoading(false);
       }
+    }).catch((error) => {
+      debugLog.error('获取会话失败', error);
+      setLoading(false);
     });
 
     return () => subscription.unsubscribe();

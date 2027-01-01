@@ -11,7 +11,7 @@ interface LanguageContextType {
 const translations: Record<Language, Record<string, string>> = {
   zh: {
     // Game related
-    'game.title': '俄罗斯方块竞技平台',
+    'game.title': '方块竞技场',
     'game.play': '开始游戏',
     'game.singlePlayer': '单人模式',
     'game.multiPlayer': '多人模式',
@@ -22,9 +22,9 @@ const translations: Record<Language, Record<string, string>> = {
     'game.freeForAll': '自由对战',
     'game.oneVsOne': '1v1对战',
     'game.customRoom': '自建房间',
-    'game.description': '体验最纯粹的俄罗斯方块竞技',
+    'game.description': '本机赛事大厅 · 城墙杯、潮汐杯、连击杯、同机双人，以及原有单机与房间入口',
     'game.singlePlayerDesc': '挑战自己的极限，刷新个人记录',
-    'game.multiPlayerDesc': '与全球玩家实时对战',
+    'game.multiPlayerDesc': '登录后创建或加入对战房间',
     'game.rankedDesc': '争夺最高段位排名',
     'game.gameOver': '游戏结束',
     'game.newRecord': '新纪录！',
@@ -120,6 +120,28 @@ const translations: Record<Language, Record<string, string>> = {
     
     // Replay related
     'replay.view': '查看回放',
+    'replay.watchThisGame': '观看本局回放',
+    'lobby.kicker': '本机赛事大厅',
+    'lobby.startWallCup': '立即参加城墙杯',
+    'lobby.startSprint': '先打一局 40 行',
+    'lobby.eventsTitle': '今日可参赛项目',
+    'lobby.eventsHint': '全部使用现有落块棋盘。对手除同机双人外，均为本机陪练，不是线上匹配。',
+    'lobby.soloTitle': '单机项目',
+    'lobby.modeListHint': '也可从“开始游戏”进入完整模式列表，包括 100 行冲刺和 5 分钟挑战。',
+    'lobby.onlineTitle': '联机入口',
+    'lobby.roomsTitle': '房间与排位',
+    'lobby.roomsHint': '需要登录，并取决于现有对战服务是否可用。',
+    'lobby.replayTitle': '回放',
+    'lobby.replayHint': '单机结束后可回看本局；公开录像仍走原有回放页。',
+    'lobby.localScoreTitle': '本机成绩',
+    'lobby.localScoreHint': '赛事成绩只留在这台设备，不计入正式排行。',
+    'lobby.openOnline': '进入联机大厅',
+    'lobby.loginForOnline': '登录后使用联机功能',
+    'lobby.dailySeed': '今日题目',
+    'lobby.record': '本机 {plays} 场 · 胜 {wins} · 最高 {score} 分',
+    'lobby.playLocal': '无需登录，两人即可开打',
+    'lobby.playAi': '本机陪练，可立即试玩',
+    'game.endEndless': '结束本局并结算',
     'replay.speed': '回放速度',
     'replay.title': '回放系统',
     'replay.description': '观看和分析游戏录像',
@@ -724,7 +746,7 @@ const translations: Record<Language, Record<string, string>> = {
 
   'zh-TW': {
     // Game related
-    'game.title': '俄羅斯方塊競技平台',
+    'game.title': '方塊競技場',
     'game.play': '開始遊戲',
     'game.singlePlayer': '單人模式',
     'game.multiPlayer': '多人模式',
@@ -735,7 +757,7 @@ const translations: Record<Language, Record<string, string>> = {
     'game.freeForAll': '自由對戰',
     'game.oneVsOne': '1v1對戰',
     'game.customRoom': '自建房間',
-    'game.description': '體驗最純粹的俄羅斯方塊競技',
+    'game.description': '本機賽事大廳 · 城牆盃、潮汐盃、連擊盃、同機雙人，以及原有單機與房間入口',
     'game.singlePlayerDesc': '挑戰自己的極限，刷新個人記錄',
     'game.multiPlayerDesc': '與全球玩家實時對戰',
     'game.rankedDesc': '爭奪最高段位排名',
@@ -833,6 +855,28 @@ const translations: Record<Language, Record<string, string>> = {
     
     // Replay related
     'replay.view': '查看回放',
+    'replay.watchThisGame': '觀看本局回放',
+    'lobby.kicker': '本機賽事大廳',
+    'lobby.startWallCup': '立即參加城牆盃',
+    'lobby.startSprint': '先打一局 40 行',
+    'lobby.eventsTitle': '今日可參賽項目',
+    'lobby.eventsHint': '全部使用現有落塊棋盤。對手除同機雙人外，均為本機陪練，不是線上匹配。',
+    'lobby.soloTitle': '單機項目',
+    'lobby.modeListHint': '也可從「開始遊戲」進入完整模式列表，包括 100 行衝刺和 5 分鐘挑戰。',
+    'lobby.onlineTitle': '連線入口',
+    'lobby.roomsTitle': '房間與排位',
+    'lobby.roomsHint': '需要登入，並取決於現有對戰服務是否可用。',
+    'lobby.replayTitle': '回放',
+    'lobby.replayHint': '單機結束後可回看本局；公開錄影仍走原有回放頁。',
+    'lobby.localScoreTitle': '本機成績',
+    'lobby.localScoreHint': '賽事成績只留在這台裝置，不計入正式排行。',
+    'lobby.openOnline': '進入連線大廳',
+    'lobby.loginForOnline': '登入後使用連線功能',
+    'lobby.dailySeed': '今日題目',
+    'lobby.record': '本機 {plays} 場 · 勝 {wins} · 最高 {score} 分',
+    'lobby.playLocal': '無需登入，兩人即可開打',
+    'lobby.playAi': '本機陪練，可立即試玩',
+    'game.endEndless': '結束本局並結算',
     'replay.speed': '回放速度',
     'replay.title': '回放系統',
     'replay.description': '觀看和分析遊戲錄像',
@@ -1436,7 +1480,7 @@ const translations: Record<Language, Record<string, string>> = {
   
   en: {
     // Game related
-    'game.title': 'Tetris Gaming Platform',
+    'game.title': 'Block Battle Arena',
     'game.play': 'Start Playing',
     'game.singlePlayer': 'Single Player',
     'game.multiPlayer': 'Multiplayer',
@@ -1447,7 +1491,7 @@ const translations: Record<Language, Record<string, string>> = {
     'game.freeForAll': 'Free For All',
     'game.oneVsOne': '1v1 Battle',
     'game.customRoom': 'Custom Room',
-    'game.description': 'Experience the purest Tetris competition',
+    'game.description': 'Local event hall · wall cup, tide survival, combo storm, same-device duel, plus solo and rooms',
     'game.singlePlayerDesc': 'Challenge your limits and break personal records',
     'game.multiPlayerDesc': 'Real-time battles with global players',
     'game.rankedDesc': 'Compete for the highest rank',
@@ -1545,6 +1589,28 @@ const translations: Record<Language, Record<string, string>> = {
     
     // Replay related
     'replay.view': 'View Replay',
+    'replay.watchThisGame': 'Watch this game',
+    'lobby.kicker': 'Local event hall',
+    'lobby.startWallCup': 'Enter the Wall Cup',
+    'lobby.startSprint': 'Play a 40-line run',
+    'lobby.eventsTitle': 'Events you can enter now',
+    'lobby.eventsHint': 'Every event uses the existing falling-block board. Except same-device duel, opponents are local practice bots, not online matchmaking.',
+    'lobby.soloTitle': 'Solo events',
+    'lobby.modeListHint': 'Start Playing also opens the full mode list, including 100-line sprint and 5-minute challenge.',
+    'lobby.onlineTitle': 'Online entry',
+    'lobby.roomsTitle': 'Rooms and ranked',
+    'lobby.roomsHint': 'Requires login and depends on the existing battle service.',
+    'lobby.replayTitle': 'Replays',
+    'lobby.replayHint': 'After a solo game you can watch this run. Public replays still use the existing replay page.',
+    'lobby.localScoreTitle': 'Local results',
+    'lobby.localScoreHint': 'Event results stay on this device and do not enter official rankings.',
+    'lobby.openOnline': 'Open online lobby',
+    'lobby.loginForOnline': 'Log in to use online features',
+    'lobby.dailySeed': 'Today’s seed',
+    'lobby.record': '{plays} local games · {wins} wins · best {score}',
+    'lobby.playLocal': 'No login needed. Two players can start now.',
+    'lobby.playAi': 'Local practice bot. Ready to play.',
+    'game.endEndless': 'End this run and settle',
     'replay.speed': 'Replay Speed',
     'replay.title': 'Replay System',
     'replay.description': 'Watch and analyze game recordings',
@@ -2148,7 +2214,7 @@ const translations: Record<Language, Record<string, string>> = {
   
   ja: {
     // Game related
-    'game.title': 'テトリスゲーミングプラットフォーム',
+    'game.title': 'Block Battle Arena',
     'game.play': 'ゲーム開始',
     'game.singlePlayer': 'シングルプレイ',
     'game.multiPlayer': 'マルチプレイ',
@@ -2159,7 +2225,7 @@ const translations: Record<Language, Record<string, string>> = {
     'game.freeForAll': 'フリーフォーオール',
     'game.oneVsOne': '1対1バトル',
     'game.customRoom': 'カスタムルーム',
-    'game.description': '最も純粋なテトリス競技を体験',
+    'game.description': 'ローカル大会ロビー · 城壁杯、潮流サバイバル、コンボ戦、同一端末対戦',
     'game.singlePlayerDesc': '自分の限界に挑戦し、個人記録を更新',
     'game.multiPlayerDesc': '世界中のプレイヤーとリアルタイムバトル',
     'game.rankedDesc': '最高ランクを目指して競争',
@@ -2257,6 +2323,28 @@ const translations: Record<Language, Record<string, string>> = {
     
     // Replay related
     'replay.view': 'リプレイ表示',
+    'replay.watchThisGame': 'この対局を見る',
+    'lobby.kicker': 'ローカル大会ロビー',
+    'lobby.startWallCup': '城壁杯に出場',
+    'lobby.startSprint': 'まず40ライン',
+    'lobby.eventsTitle': '今すぐ出場できる種目',
+    'lobby.eventsHint': 'すべて既存の落下ブロック盤面を使います。同一端末対戦以外の相手はローカル練習相手で、オンラインマッチではありません。',
+    'lobby.soloTitle': 'ソロ種目',
+    'lobby.modeListHint': '「ゲーム開始」から100ラインや5分チャレンジを含む全モードも選べます。',
+    'lobby.onlineTitle': 'オンライン入口',
+    'lobby.roomsTitle': 'ルームとランク',
+    'lobby.roomsHint': 'ログインが必要で、既存の対戦サービスに依存します。',
+    'lobby.replayTitle': 'リプレイ',
+    'lobby.replayHint': 'ソロ終了後にこの対局を見られます。公開リプレイは従来のページを使います。',
+    'lobby.localScoreTitle': 'ローカル成績',
+    'lobby.localScoreHint': '大会成績はこの端末にだけ残り、公式ランキングには入りません。',
+    'lobby.openOnline': 'オンラインロビーへ',
+    'lobby.loginForOnline': 'ログインしてオンライン機能を使う',
+    'lobby.dailySeed': '本日の課題',
+    'lobby.record': 'ローカル {plays} 戦 · {wins} 勝 · 最高 {score} 点',
+    'lobby.playLocal': 'ログイン不要。2人ですぐ開始できます。',
+    'lobby.playAi': 'ローカル練習相手。すぐに遊べます。',
+    'game.endEndless': 'この局を終えて集計',
     'replay.speed': 'リプレイ速度',
     'replay.title': 'リプレイシステム',
     'replay.description': 'ゲーム録画を見て分析する',
@@ -2849,7 +2937,7 @@ const translations: Record<Language, Record<string, string>> = {
   
   ko: {
     // Game related
-    'game.title': '테트리스 게이밍 플랫폼',
+    'game.title': 'Block Battle Arena',
     'game.play': '게임 시작',
     'game.singlePlayer': '싱글 플레이어',
     'game.multiPlayer': '멀티 플레이어',
@@ -2860,7 +2948,7 @@ const translations: Record<Language, Record<string, string>> = {
     'game.freeForAll': '자유 대전',
     'game.oneVsOne': '1대1 배틀',
     'game.customRoom': '커스텀 룸',
-    'game.description': '가장 순수한 테트리스 경쟁 경험',
+    'game.description': '로컬 대회 로비 · 성벽배, 조수 생존, 콤보전, 한 기기 대전',
     'game.singlePlayerDesc': '자신의 한계에 도전하고 개인 기록 갱신',
     'game.multiPlayerDesc': '전 세계 플레이어와 실시간 배틀',
     'game.rankedDesc': '최고 랭크를 위한 경쟁',
@@ -2958,6 +3046,28 @@ const translations: Record<Language, Record<string, string>> = {
     
     // Replay related
     'replay.view': '리플레이 보기',
+    'replay.watchThisGame': '이번 판 다시보기',
+    'lobby.kicker': '로컬 대회 로비',
+    'lobby.startWallCup': '성벽배 참가',
+    'lobby.startSprint': '먼저 40줄 한 판',
+    'lobby.eventsTitle': '지금 참가할 수 있는 종목',
+    'lobby.eventsHint': '모든 종목은 기존 낙하 블록 보드를 사용합니다. 한 기기 대전을 제외한 상대는 로컬 연습 상대이며 온라인 매칭이 아닙니다.',
+    'lobby.soloTitle': '솔로 종목',
+    'lobby.modeListHint': '게임 시작에서 100줄 스프린트와 5분 도전을 포함한 전체 모드를 고를 수 있습니다.',
+    'lobby.onlineTitle': '온라인 입구',
+    'lobby.roomsTitle': '룸과 랭크',
+    'lobby.roomsHint': '로그인이 필요하며 기존 대전 서비스에 따라 달라집니다.',
+    'lobby.replayTitle': '리플레이',
+    'lobby.replayHint': '솔로가 끝나면 이번 판을 다시 볼 수 있습니다. 공개 리플레이는 기존 페이지를 사용합니다.',
+    'lobby.localScoreTitle': '로컬 성적',
+    'lobby.localScoreHint': '대회 성적은 이 기기에만 남고 공식 순위에 들어가지 않습니다.',
+    'lobby.openOnline': '온라인 로비로',
+    'lobby.loginForOnline': '로그인 후 온라인 기능 사용',
+    'lobby.dailySeed': '오늘의 문제',
+    'lobby.record': '로컬 {plays}판 · {wins}승 · 최고 {score}점',
+    'lobby.playLocal': '로그인 없이 두 명이 바로 시작할 수 있습니다.',
+    'lobby.playAi': '로컬 연습 상대. 바로 플레이할 수 있습니다.',
+    'game.endEndless': '이번 판을 끝내고 정산',
     'replay.speed': '리플레이 속도',
     'replay.title': '리플레이 시스템',
     'replay.description': '게임 녹화 시청 및 분석',
@@ -3550,7 +3660,7 @@ const translations: Record<Language, Record<string, string>> = {
   
   es: {
     // Game related
-    'game.title': 'Plataforma de Gaming Tetris',
+    'game.title': 'Block Battle Arena',
     'game.play': 'Comenzar Juego',
     'game.singlePlayer': 'Un Jugador',
     'game.multiPlayer': 'Multijugador',
@@ -3561,7 +3671,7 @@ const translations: Record<Language, Record<string, string>> = {
     'game.freeForAll': 'Todos contra Todos',
     'game.oneVsOne': 'Batalla 1v1',
     'game.customRoom': 'Sala Personalizada',
-    'game.description': 'Experimenta la competición de Tetris más pura',
+    'game.description': 'Sala de eventos locales · copa muralla, marea, combos y duelo en el mismo equipo',
     'game.singlePlayerDesc': 'Desafía tus límites y rompe récords personales',
     'game.multiPlayerDesc': 'Batallas en tiempo real con jugadores globales',
     'game.rankedDesc': 'Compite por el rango más alto',
@@ -3659,6 +3769,28 @@ const translations: Record<Language, Record<string, string>> = {
     
     // Replay related
     'replay.view': 'Ver Repetición',
+    'replay.watchThisGame': 'Ver esta partida',
+    'lobby.kicker': 'Sala de eventos locales',
+    'lobby.startWallCup': 'Entrar en la Copa Muralla',
+    'lobby.startSprint': 'Jugar 40 líneas',
+    'lobby.eventsTitle': 'Pruebas disponibles ahora',
+    'lobby.eventsHint': 'Todas usan el tablero de bloques existente. Salvo el duelo en el mismo equipo, el rival es un bot local, no un emparejamiento en línea.',
+    'lobby.soloTitle': 'Pruebas en solitario',
+    'lobby.modeListHint': 'Empezar partida también abre la lista completa, incluido el sprint de 100 líneas y el reto de 5 minutos.',
+    'lobby.onlineTitle': 'Entrada en línea',
+    'lobby.roomsTitle': 'Salas y clasificatoria',
+    'lobby.roomsHint': 'Requiere inicio de sesión y depende del servicio de batalla existente.',
+    'lobby.replayTitle': 'Repeticiones',
+    'lobby.replayHint': 'Tras una partida en solitario puedes ver esta partida. Las repeticiones públicas siguen en la página existente.',
+    'lobby.localScoreTitle': 'Resultados locales',
+    'lobby.localScoreHint': 'Los resultados del evento se quedan en este dispositivo y no entran en la clasificación oficial.',
+    'lobby.openOnline': 'Abrir sala en línea',
+    'lobby.loginForOnline': 'Inicia sesión para usar las funciones en línea',
+    'lobby.dailySeed': 'Reto de hoy',
+    'lobby.record': '{plays} partidas locales · {wins} victorias · mejor {score}',
+    'lobby.playLocal': 'Sin inicio de sesión. Dos jugadores pueden empezar ya.',
+    'lobby.playAi': 'Bot de práctica local. Listo para jugar.',
+    'game.endEndless': 'Terminar esta partida y liquidar',
     'replay.speed': 'Velocidad de Repetición',
     'replay.title': 'Sistema de Repetición',
     'replay.description': 'Ver y analizar grabaciones de juego',
@@ -4274,15 +4406,12 @@ const detectLanguage = (): Language => {
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
 
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [language, setLanguage] = useState<Language>('en');
+  const [language, setLanguage] = useState<Language>('zh');
 
   useEffect(() => {
     const savedLanguage = localStorage.getItem('language') as Language;
     if (savedLanguage && translations[savedLanguage]) {
       setLanguage(savedLanguage);
-    } else {
-      setLanguage('en');
-      localStorage.setItem('language', 'en');
     }
   }, []);
 

@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -8,15 +8,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { RotateCcw, Home, Play } from 'lucide-react';
+import { RotateCcw, Home, Play, Eye } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useBadgeUnlocker } from '@/hooks/useBadgeUnlocker';
+import { hasLocalReplay, LOCAL_REPLAY_READY_EVENT } from '@/replay/localReplayStore';
 
 interface GameOverDialogProps {
   isOpen: boolean;
   onRestart: () => void;
   onContinue?: () => void;
   onBackToMenu: () => void;
+  onWatchReplay?: () => void;
   score: number;
   lines: number;
   level: number;
@@ -40,6 +42,7 @@ const GameOverDialog: React.FC<GameOverDialogProps> = ({
   onRestart,
   onContinue,
   onBackToMenu,
+  onWatchReplay,
   score,
   lines,
   level,
@@ -50,6 +53,7 @@ const GameOverDialog: React.FC<GameOverDialogProps> = ({
 }) => {
   const { t } = useLanguage();
   const { checkUnlocks } = useBadgeUnlocker();
+  const [canWatchReplay, setCanWatchReplay] = useState(false);
 
   // 游戏结束时检查徽章解锁
   useEffect(() => {
@@ -57,6 +61,25 @@ const GameOverDialog: React.FC<GameOverDialogProps> = ({
       checkUnlocks();
     }
   }, [isOpen, checkUnlocks]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setCanWatchReplay(false);
+      return undefined;
+    }
+
+    const syncReplayAvailability = () => {
+      setCanWatchReplay(hasLocalReplay());
+    };
+
+    syncReplayAvailability();
+    window.addEventListener(LOCAL_REPLAY_READY_EVENT, syncReplayAvailability);
+    const timer = window.setInterval(syncReplayAvailability, 250);
+    return () => {
+      window.removeEventListener(LOCAL_REPLAY_READY_EVENT, syncReplayAvailability);
+      window.clearInterval(timer);
+    };
+  }, [isOpen]);
 
   const formatTime = (seconds: number): string => {
     // For 2-minute challenge modes, show milliseconds precision and clamp to 120 seconds
@@ -118,6 +141,13 @@ const GameOverDialog: React.FC<GameOverDialogProps> = ({
         </div>
 
         <DialogFooter className="flex flex-col gap-2 sm:flex-row">
+          {canWatchReplay && onWatchReplay && (
+            <Button onClick={onWatchReplay} className="flex items-center gap-2">
+              <Eye className="w-4 h-4" />
+              {t('replay.watchThisGame')}
+            </Button>
+          )}
+
           {isEndlessMode && onContinue && (
             <Button onClick={onContinue} className="flex items-center gap-2">
               <Play className="w-4 h-4" />

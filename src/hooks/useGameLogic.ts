@@ -22,6 +22,9 @@ import {
   performSRS180Rotation,
   TETROMINO_TYPES
 } from '@/utils/tetrisLogic';
+
+const resolvePieceType = (pieceType: string): TetrominoType | null =>
+  TETROMINO_TYPES[pieceType] ?? null;
 import { calculateScore } from '@/utils/scoringSystem';
 import { calculateFinesse, updateFinesseStats } from '@/utils/finesseSystem';
 import { generateGarbageLines, addGarbageToBoard } from '@/utils/garbageSystem';
@@ -265,7 +268,17 @@ export const useGameLogic = ({
         return;
       }
       
-      const newPiece = createNewPiece(pieceType as unknown as TetrominoType);
+      const resolved = resolvePieceType(pieceType);
+      if (!resolved) {
+        const randomPiece = generateRandomPiece();
+        const fallback = createGamePiece(randomPiece);
+        setCurrentPiece(fallback);
+        setCanHold(true);
+        setLockDelayResetCount(0);
+        totalPieces.current++;
+        return;
+      }
+      const newPiece = createNewPiece(resolved);
       
       setCurrentPiece(newPiece);
       
@@ -274,8 +287,9 @@ export const useGameLogic = ({
       const nextEnd = Math.min(nextStart + 6, preGeneratedPieceTypes.length);
       const nextFromSequence = preGeneratedPieceTypes
         .slice(nextStart, nextEnd)
-        .filter(type => type && typeof type === 'string') // ✅ 过滤无效类型
-        .map(type => createNewPiece(type as unknown as TetrominoType));
+        .map(type => resolvePieceType(type))
+        .filter((type): type is TetrominoType => Boolean(type))
+        .map(type => createNewPiece(type));
       setNextPieces(nextFromSequence);
       
       setCanHold(true);
@@ -417,6 +431,15 @@ export const useGameLogic = ({
       });
       setScore(prev => prev + scoreResult.score);
 
+      // 联机与本机对战都依赖这次回调把消行换成攻击行。
+      onAttack?.({
+        linesCleared,
+        isTSpin: tSpinResult !== null,
+        isMini: Boolean(tSpinResult?.isMini),
+        isB2B: newB2B > 1,
+        combo: newCombo,
+      });
+
       // 🔊 播放消行音效
       if (!isReplay) {
         if (tSpinResult) {
@@ -535,7 +558,7 @@ export const useGameLogic = ({
     // 6. Spawn next piece
     spawnNewPiece();
 
-  }, [board, canHold, comboCount, gameStateManager, holdPiece, isB2B, isRecording, isUndoRedoEnabled, level, lines, nextPieces, recordLock, score, showCombo, showPerfectClear, showTSpin, showTetris, spawnNewPiece]);
+  }, [board, canHold, comboCount, gameStateManager, holdPiece, isB2B, isRecording, isUndoRedoEnabled, level, lines, nextPieces, onAttack, recordLock, score, showCombo, showPerfectClear, showTSpin, showTetris, spawnNewPiece]);
 
   const lockPiece = useCallback(() => {
     if (!currentPiece) return;
@@ -802,8 +825,14 @@ export const useGameLogic = ({
     
     // Reset 7-bag with proper seed for replay consistency
     resetSevenBag(useSeed);
-    
-    const initialPieces = Array.from({ length: 7 }, () => createGamePiece(generateRandomPiece()));
+    totalPieces.current = 0;
+
+    const initialPieces = Array.isArray(preGeneratedPieceTypes) && preGeneratedPieceTypes.length >= 7
+      ? preGeneratedPieceTypes.slice(0, 7).map(type => createNewPiece(resolvePieceType(type) ?? generateRandomPiece()))
+      : Array.from({ length: 7 }, () => createGamePiece(generateRandomPiece()));
+    if (Array.isArray(preGeneratedPieceTypes) && preGeneratedPieceTypes.length >= 7) {
+      totalPieces.current = 1;
+    }
     setCurrentPiece(initialPieces[0]);
     setNextPieces(initialPieces.slice(1));
     
@@ -814,8 +843,8 @@ export const useGameLogic = ({
     rotationCount.current = 0;
     setFinesseStats({ totalPieces: 0, totalErrors: 0, efficiency: 100 });
     
-    // Start V4 recording for non-endless modes (and non-replay modes)
-    if (!isReplay && gameMode.id !== 'endless') {
+    // Record every real game, including endless. Cloud upload is decided later.
+    if (!isReplay) {
       // Only start recording if user is authenticated
       if (user && user.id) {
         console.log('[V4] Starting replay recording for mode:', gameMode.id, 'user:', user.id);
@@ -886,7 +915,7 @@ export const useGameLogic = ({
       }, 3000); // 3-second countdown
     }
 
-  }, [createGamePiece, isReplay, gameMode.id, startRecording, replaySeed, clearLockDelayTimer, user, startingLevel]);
+  }, [createGamePiece, isReplay, gameMode.id, startRecording, replaySeed, clearLockDelayTimer, user, startingLevel, preGeneratedPieceTypes]);
 
   // ✅ Virtual clock update for replay mode - drives gravity and lock delay
   const updateReplayTime = useCallback((deltaMs: number) => {
@@ -1236,8 +1265,10 @@ export const useGameLogic = ({
     const { newBoard, linesAdded } = addGarbageToBoard(boardRef.current, garbage);
     boardRef.current = newBoard;
     setBoard(newBoard);
-    // If the current piece now overlaps the raised stack, it will be pulled up
-    // by normal collision resolution on the next move; no instant lock here.
+    const piece = currentPieceRef.current;
+    if (piece && !isValidPosition(newBoard, piece)) {
+      setGameOver(true);
+    }
     return linesAdded;
   }, [gameOver]);
 
@@ -1292,6 +1323,14 @@ export const useGameLogic = ({
     forcePlace,
     forceSetGameState,
     applyGarbage,
+    endGame: () => {
+      if (gameOver) return;
+      setPhase('gameOver');
+      setGameOver(true);
+      setGameStarted(false);
+      setIsPaused(false);
+      gameRecording.setGameActive(false);
+    },
     undo,
     redo,
     canUndo: gameStateManager.canUndo,

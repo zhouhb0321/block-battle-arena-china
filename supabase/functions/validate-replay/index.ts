@@ -1,10 +1,14 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
+import {
+  assertUserRateLimit,
+  corsHeaders,
+  createServiceSupabase,
+  HttpError,
+  jsonResponse,
+  readJsonBodyLimited,
+  requireAuthUser,
+} from '../_shared/security.ts';
 
 // Valid Tetromino types
 const VALID_PIECES = ['I', 'O', 'T', 'S', 'Z', 'J', 'L'];
@@ -241,12 +245,28 @@ serve(async (req) => {
   }
 
   try {
-    const { replayData } = await req.json();
+  if (req.method !== 'POST') {
+    return jsonResponse({ valid: false, errors: ['Method not allowed'], warnings: [] }, 405);
+  }
+
+    const { user } = await requireAuthUser(req);
+    const serviceSupabase = createServiceSupabase();
+    await assertUserRateLimit(
+      serviceSupabase,
+      req,
+      user.id,
+      'validate_replay',
+      60,
+      60 * 60 * 1000,
+    );
+
+    const body = (await readJsonBodyLimited(req)) as { replayData?: unknown };
+    const { replayData } = body;
 
     if (!replayData) {
-      return new Response(
-        JSON.stringify({ valid: false, errors: ['No replay data provided'], warnings: [] }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      return jsonResponse(
+        { valid: false, errors: ['No replay data provided'], warnings: [] },
+        400,
       );
     }
 
@@ -256,22 +276,22 @@ serve(async (req) => {
 
     console.log(`[Validate] Result: valid=${result.valid}, errors=${result.errors.length}, warnings=${result.warnings.length}`);
 
-    return new Response(
-      JSON.stringify(result),
-      { 
-        status: result.valid ? 200 : 400,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-      }
-    );
+    return jsonResponse(result, result.valid ? 200 : 400);
   } catch (error) {
     console.error('[Validate] Error:', error);
-    return new Response(
-      JSON.stringify({ 
-        valid: false, 
+    if (error instanceof HttpError) {
+      if (error.status === 429) {
+        return jsonResponse({ valid: false, errors: [error.message], warnings: [] }, 429);
+      }
+      return jsonResponse({ valid: false, errors: [error.message], warnings: [] }, error.status);
+    }
+    return jsonResponse(
+      {
+        valid: false,
         errors: [error instanceof Error ? error.message : 'Unknown error'],
-        warnings: []
-      }),
-      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        warnings: [],
+      },
+      500,
     );
   }
 });

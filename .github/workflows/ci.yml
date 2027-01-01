@@ -12,8 +12,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      # package-lock.json is currently out of sync; switch back to `npm ci` after regenerating it.
-      - run: npm install --no-audit --no-fund
-      - run: npm run build
-      - name: Typecheck (non-blocking until legacy errors are cleaned)
-        run: npm run typecheck || true
+      - run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Test
+        run: npm run test
+      - name: Build
+        run: npm run build

@@ -1,8 +1,7 @@
 
--- 1. Fix user_badges: restrict to own user_id
+-- 1. Badges are granted only via award_user_badge() (SECURITY DEFINER), not direct INSERT
 DROP POLICY IF EXISTS "Authenticated can insert user badges" ON user_badges;
-CREATE POLICY "Users can insert own badges" ON user_badges
-  FOR INSERT TO public WITH CHECK (auth.uid() = user_id);
+DROP POLICY IF EXISTS "Users can insert own badges" ON user_badges;
 
 -- 2. Fix user_profiles: restrict UPDATE to safe fields only
 DROP POLICY IF EXISTS "Users can update own non-privileged fields" ON user_profiles;
@@ -42,15 +41,19 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   FROM battle_rooms WHERE status = 'waiting';
 $$;
 
--- 4. Fix battle_records INSERT
+-- 4. battle_records written by server (e.g. battle-websocket with service role)
 DROP POLICY IF EXISTS "Authenticated can insert battle records" ON battle_records;
-CREATE POLICY "Participants can insert battle records" ON battle_records
-  FOR INSERT TO public WITH CHECK (auth.uid() = winner_id OR auth.uid() = loser_id);
+DROP POLICY IF EXISTS "Participants can insert battle records" ON battle_records;
+DROP POLICY IF EXISTS "Service role inserts battle records" ON battle_records;
+CREATE POLICY "Service role inserts battle records" ON battle_records
+  FOR INSERT TO public WITH CHECK (auth.role() = 'service_role');
 
--- 5. Fix match_games INSERT
+-- 5. match_games written by server only
 DROP POLICY IF EXISTS "Authenticated can insert game records" ON match_games;
-CREATE POLICY "Participants can insert game records" ON match_games
-  FOR INSERT TO public WITH CHECK (auth.uid() = winner_id OR auth.uid() = loser_id);
+DROP POLICY IF EXISTS "Participants can insert game records" ON match_games;
+DROP POLICY IF EXISTS "Service role inserts game records" ON match_games;
+CREATE POLICY "Service role inserts game records" ON match_games
+  FOR INSERT TO public WITH CHECK (auth.role() = 'service_role');
 
 -- 6. Fix user_session_logs INSERT
 DROP POLICY IF EXISTS "Authenticated can insert session logs" ON user_session_logs;

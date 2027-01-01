@@ -58,7 +58,6 @@ const ProfilePage: React.FC<{ onBack: () => void; onOpenReplay?: (id: string) =>
             .from('compressed_replays')
             .select('id, game_mode, final_score, final_lines, duration_seconds, pps, apm, created_at')
             .eq('user_id', user.id)
-            .eq('is_verified', true)
             .order('created_at', { ascending: false })
             .limit(10),
         ]);

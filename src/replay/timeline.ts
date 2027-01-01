@@ -16,6 +16,7 @@ import type {
   V4KeyframeEvent,
   V4LockEvent,
   V4ReplayData,
+  V4SpawnEvent,
 } from '@/utils/replayV4/types';
 import { getPieceShape } from '@/utils/tetrominoShapes';
 
@@ -119,23 +120,50 @@ export function applyLock(board: number[][], lock: V4LockEvent): number[][] {
 
 export function buildTimeline(replay: V4ReplayData): Timeline {
   const events: V4Event[] = Array.isArray(replay?.events) ? replay.events : [];
+  const sequence = Array.isArray(replay?.metadata?.initialPieceSequence)
+    ? replay.metadata.initialPieceSequence.filter((piece) => typeof piece === 'string' && piece.length > 0)
+    : [];
 
   const boards: BoardSnapshot[] = [{ t: 0, board: emptyBoard() }];
   const states: StateSnapshot[] = [
-    { t: 0, next: [], hold: null, score: 0, lines: 0, level: 1 },
+    { t: 0, next: sequence.slice(1, 6), hold: null, score: 0, lines: 0, level: 1 },
   ];
   const frames: PieceFrame[] = [];
   let locks = 0;
   let keyframes = 0;
   let inputs = 0;
   let rebuiltBoards = 0;
+  let spawnedCount = 0;
 
   let workingBoard = emptyBoard();
 
   const lastState = () => states[states.length - 1];
+  const nextFromSequence = () => sequence.slice(spawnedCount, spawnedCount + 5);
 
   for (const event of events) {
     switch (event.type) {
+      case ReplayOpcode.SPAWN: {
+        const spawn = event as V4SpawnEvent;
+        spawnedCount += 1;
+        const prev = lastState();
+        const next = nextFromSequence();
+        states.push({
+          t: spawn.timestamp,
+          next: next.length ? next : prev.next,
+          hold: prev.hold,
+          score: prev.score,
+          lines: prev.lines,
+          level: prev.level,
+        });
+        frames.push({
+          t: spawn.timestamp,
+          type: spawn.pieceType,
+          x: spawn.x,
+          y: spawn.y,
+          rotation: 0,
+        });
+        break;
+      }
       case ReplayOpcode.KF: {
         const kf = event as V4KeyframeEvent;
         keyframes += 1;
@@ -164,9 +192,12 @@ export function buildTimeline(replay: V4ReplayData): Timeline {
         workingBoard = board;
         boards.push({ t: lock.timestamp, board });
         const prev = lastState();
+        const sequenceNext = nextFromSequence();
         states.push({
           t: lock.timestamp,
-          next: Array.isArray(lock.nextPieces) && lock.nextPieces.length ? lock.nextPieces : prev.next,
+          next: Array.isArray(lock.nextPieces) && lock.nextPieces.length
+            ? lock.nextPieces
+            : (sequenceNext.length ? sequenceNext : prev.next),
           hold: lock.holdPiece ?? prev.hold,
           score: numberOr(lock.score, prev.score),
           lines: numberOr(lock.lines, prev.lines),

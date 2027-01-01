@@ -12,22 +12,15 @@ export default defineConfig(({ mode }) => ({
   build: {
     rollupOptions: {
       output: {
-        // Split vendor code so the app entry chunk stays manageable and
-        // React/Supabase/recharts cache independently across deploys.
-        manualChunks: {
-          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
-          'ui-vendor': [
-            '@radix-ui/react-dialog',
-            '@radix-ui/react-dropdown-menu',
-            '@radix-ui/react-select',
-            '@radix-ui/react-slider',
-            '@radix-ui/react-tabs',
-            'lucide-react',
-            'sonner',
-            'cmdk',
-          ],
-          'charts-vendor': ['recharts'],
-          'supabase-vendor': ['@supabase/supabase-js', '@tanstack/react-query'],
+        // Keep React's JSX runtime out of the Supabase chunk: local play
+        // should preload only React and icons, not the classic lobby's SDKs.
+        manualChunks(id) {
+          if (!id.includes('node_modules/')) return;
+          if (/node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//.test(id)) return 'react-vendor';
+          if (id.includes('/lucide-react/')) return 'icons';
+          if (id.includes('/@supabase/') || id.includes('/@tanstack/')) return 'supabase-vendor';
+          if (id.includes('/recharts/')) return 'charts-vendor';
+          if (/node_modules\/(@radix-ui|cmdk|sonner)\//.test(id)) return 'ui-vendor';
         },
       },
     },

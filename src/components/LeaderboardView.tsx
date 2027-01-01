@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -8,8 +9,8 @@ import { Play, Trophy, Clock, Target, Medal, AlertCircle, ArrowLeft, Share2, Ref
 import { supabase } from '@/integrations/supabase/client';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { toast } from 'sonner';
-import { ReplayPreparationDialog } from './ReplayPreparationDialog';
-import { ReplayPlayerV4Unified } from './ReplayPlayerV4Unified';
+import { verifiedReplayFilterEnabled } from '@/utils/replaySchema';
+import { filterVerifiedReplayRows } from '@/utils/replayIntegrity';
 
 interface LeaderboardEntry {
   id: string;
@@ -41,14 +42,11 @@ const LOCALE_MAP: Record<string, string> = {
 
 const LeaderboardView: React.FC<LeaderboardViewProps> = ({ onBack }) => {
   const { t, language } = useLanguage();
+  const navigate = useNavigate();
   const [sprint40Leaderboard, setSprint40Leaderboard] = useState<LeaderboardEntry[]>([]);
   const [timeAttack2Leaderboard, setTimeAttack2Leaderboard] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedEntryForPreparation, setSelectedEntryForPreparation] = useState<LeaderboardEntry | null>(null);
-  const [isPreparationDialogOpen, setIsPreparationDialogOpen] = useState(false);
-  const [playerReplayData, setPlayerReplayData] = useState<any>(null);
-  const [isPlayerOpen, setIsPlayerOpen] = useState(false);
 
   useEffect(() => {
     loadLeaderboards();
@@ -57,30 +55,35 @@ const LeaderboardView: React.FC<LeaderboardViewProps> = ({ onBack }) => {
   const loadLeaderboards = async () => {
     setLoading(true);
     try {
-      const { data: sprint40Data, error: sprint40Error } = await supabase
+      const verifiedOnly = await verifiedReplayFilterEnabled();
+      let sprint40Query = supabase
         .from('compressed_replays')
-        .select('id, username, game_mode, final_score, final_lines, duration_seconds, pps, apm, is_personal_best, created_at, actions_count, version')
+        .select('id, username, game_mode, final_score, final_lines, duration_seconds, pps, apm, is_personal_best, created_at, actions_count, version, checksum, compressed_actions')
         .eq('game_mode', 'sprint40')
-        .eq('is_verified', true)
         .gte('version', '3.0')
         .order('duration_seconds', { ascending: true })
         .limit(500);
+      if (verifiedOnly) sprint40Query = sprint40Query.eq('is_verified', true);
+      const { data: sprint40Data, error: sprint40Error } = await sprint40Query;
 
       if (!sprint40Error && sprint40Data) {
-        setSprint40Leaderboard(sprint40Data);
+        const verifiedSprint = await filterVerifiedReplayRows(sprint40Data);
+        setSprint40Leaderboard(verifiedSprint.map(({ compressed_actions, checksum, ...entry }) => entry));
       }
 
-      const { data: timeAttack2Data, error: timeAttack2Error } = await supabase
+      let timeAttackQuery = supabase
         .from('compressed_replays')
-        .select('id, username, game_mode, final_score, final_lines, duration_seconds, pps, apm, is_personal_best, created_at, actions_count, version')
+        .select('id, username, game_mode, final_score, final_lines, duration_seconds, pps, apm, is_personal_best, created_at, actions_count, version, checksum, compressed_actions')
         .in('game_mode', ['timeAttack2', 'ultra2min'])
-        .eq('is_verified', true)
         .gte('version', '3.0')
         .order('final_score', { ascending: false })
         .limit(500);
+      if (verifiedOnly) timeAttackQuery = timeAttackQuery.eq('is_verified', true);
+      const { data: timeAttack2Data, error: timeAttack2Error } = await timeAttackQuery;
 
       if (!timeAttack2Error && timeAttack2Data) {
-        setTimeAttack2Leaderboard(timeAttack2Data);
+        const verifiedTimeAttack = await filterVerifiedReplayRows(timeAttack2Data);
+        setTimeAttack2Leaderboard(verifiedTimeAttack.map(({ compressed_actions, checksum, ...entry }) => entry));
       }
     } catch (error) {
       console.error('Error loading leaderboards:', error);
@@ -102,8 +105,7 @@ const LeaderboardView: React.FC<LeaderboardViewProps> = ({ onBack }) => {
   }, [timeAttack2Leaderboard, searchQuery]);
 
   const handleViewReplay = (entry: LeaderboardEntry) => {
-    setSelectedEntryForPreparation(entry);
-    setIsPreparationDialogOpen(true);
+    navigate(`/replay/${entry.id}`);
   };
 
   const handleShareReplay = (entry: LeaderboardEntry) => {
@@ -111,20 +113,6 @@ const LeaderboardView: React.FC<LeaderboardViewProps> = ({ onBack }) => {
     navigator.clipboard.writeText(url).then(() => {
       toast.success(t('leaderboard.linkCopied'));
     });
-  };
-
-  const handlePlayReady = (replayData: any) => {
-    setPlayerReplayData(replayData);
-    setIsPlayerOpen(true);
-    setIsPreparationDialogOpen(false);
-  };
-
-  const isV4Replay = (data: any): boolean => {
-    return data && (data.format === 'v4' || (data.version === '4.0' && data.v4Data));
-  };
-
-  const getV4Data = (data: any): any | null => {
-    return data?.v4Data || null;
   };
 
   const formatTime = (seconds: number) => {
@@ -330,46 +318,6 @@ const LeaderboardView: React.FC<LeaderboardViewProps> = ({ onBack }) => {
           </Card>
         </TabsContent>
       </Tabs>
-
-      {selectedEntryForPreparation && (
-        <ReplayPreparationDialog
-          isOpen={isPreparationDialogOpen}
-          onClose={() => {
-            setIsPreparationDialogOpen(false);
-            setSelectedEntryForPreparation(null);
-          }}
-          replayId={selectedEntryForPreparation.id}
-          replayInfo={{
-            username: selectedEntryForPreparation.username,
-            gameMode: selectedEntryForPreparation.game_mode,
-            finalScore: selectedEntryForPreparation.final_score,
-            finalLines: selectedEntryForPreparation.final_lines,
-            durationSeconds: selectedEntryForPreparation.duration_seconds,
-            pps: selectedEntryForPreparation.pps,
-            apm: selectedEntryForPreparation.apm,
-            isPersonalBest: selectedEntryForPreparation.is_personal_best,
-            createdAt: selectedEntryForPreparation.created_at
-          }}
-          onPlayReady={handlePlayReady}
-        />
-      )}
-
-      {playerReplayData && isPlayerOpen && isV4Replay(playerReplayData) && (
-        <ReplayPlayerV4Unified
-          key={
-            playerReplayData?.id ||
-            getV4Data(playerReplayData)?.metadata?.replayId ||
-            getV4Data(playerReplayData)?.checksum ||
-            'replay'
-          }
-          replay={getV4Data(playerReplayData)}
-          onClose={() => {
-            setIsPlayerOpen(false);
-            setPlayerReplayData(null);
-          }}
-          autoPlay={true}
-        />
-      )}
     </div>
   );
 };

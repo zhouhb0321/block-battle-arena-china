@@ -5,7 +5,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { AlertCircle, CheckCircle, FileText, Upload } from 'lucide-react';
 import { decodeV4Replay } from '@/utils/replayV4/codec';
 import { convertJstrisToV4 } from '@/utils/jstrisConverter';
-import { ReplayPlayerV4Unified } from './ReplayPlayerV4Unified';
+import ReplayViewer from '@/replay/ReplayViewer';
 import type { V4ReplayData } from '@/utils/replayV4/types';
 
 interface ReplayImporterProps {
@@ -112,11 +112,13 @@ export const ReplayImporter: React.FC<ReplayImporterProps> = ({ isOpen: controll
         </div>
       )}
       {replay && playerOpen && (
-        <ReplayPlayerV4Unified
-          replay={replay}
-          autoPlay
-          onClose={() => setPlayerOpen(false)}
-        />
+        <div className="fixed inset-0 z-50 bg-background">
+          <ReplayViewer
+            replay={replay}
+            autoPlay
+            onClose={() => setPlayerOpen(false)}
+          />
+        </div>
       )}
     </>
   );

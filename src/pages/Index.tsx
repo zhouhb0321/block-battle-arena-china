@@ -17,19 +17,16 @@ import ProfilePage from '@/components/ProfilePage';
 
 import AdminPanel from '@/components/AdminPanel';
 import AdSpace from '@/components/AdSpace';
-import EnhancedMusicPlayer from '@/components/EnhancedMusicPlayer';
-import OneVsOneGameArea from '@/components/game/OneVsOneGameArea';
 import TeamGameArea from '@/components/game/TeamGameArea';
 import { AIBattleGame } from '@/components/game/AIBattleGame';
+import ArenaLobby from '@/components/ArenaLobby';
+import { battleFormats, type BattleDifficulty, type BattleFormat } from '@/battle/formats';
 import BattleRoomLobby from '@/components/battle/BattleRoomLobby';
 import BattleGameView from '@/components/battle/BattleGameView';
 import BattleHistoryPage from '@/components/BattleHistoryPage';
 import KeyboardShortcutsHelp from '@/components/KeyboardShortcutsHelp';
 import OnboardingTutorial from '@/components/OnboardingTutorial';
 import FeedbackButton from '@/components/FeedbackButton';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Play, Users, Trophy, Settings, LogIn, Music, ArrowLeft, GraduationCap, HelpCircle, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ViewType } from '@/types/navigation';
 import { GAME_MODES } from '@/utils/gameTypes';
@@ -41,7 +38,6 @@ const Index = () => {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [battleRoomId, setBattleRoomId] = useState<string | null>(null);
   const [pendingRoomCode, setPendingRoomCode] = useState<string | null>(null);
-  const [selectedReplayId, setSelectedReplayId] = useState<string | null>(null);
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const location = useLocation();
@@ -140,7 +136,7 @@ const Index = () => {
 
   // Reset to main menu when user logs out
   useEffect(() => {
-    if (!isAuthenticated && currentView !== 'home') {
+    if (!isAuthenticated && !['home', 'game', 'settings', 'leaderboard', 'practice', 'ai-battle'].includes(currentView)) {
       setCurrentView('home');
     }
   }, [isAuthenticated, currentView]);
@@ -150,8 +146,7 @@ const Index = () => {
   };
 
   const handleWatchReplay = (replayId: string) => {
-    setSelectedReplayId(replayId);
-    setCurrentView('replays');
+    navigate(`/replay/${replayId}`);
   };
 
   const handleViewChange = (view: ViewType) => {
@@ -159,7 +154,7 @@ const Index = () => {
     
     // Gated features (login required): AI/Practice, Replays, Friends/Chat (in UserMenu),
     // Ranked / Online battle / Battle history / Admin. Settings & single-player & leaderboard are open to guests.
-    const gatedViews: ViewType[] = ['replays', 'ranked', 'ranked-game', 'admin', 'multiplayer', 'practice', 'ai-battle', 'battle-history', 'battle-lobby', 'battle-game', 'team-battle'];
+    const gatedViews: ViewType[] = ['replays', 'ranked', 'ranked-game', 'admin', 'multiplayer', 'battle-history', 'battle-lobby', 'battle-game', 'team-battle'];
     if (!isAuthenticated && gatedViews.includes(view)) {
       setShowAuthModal(true);
       return;
@@ -279,8 +274,14 @@ const Index = () => {
             onBack={handleBackToMenu}
           />
         );
-      case 'ai-battle':
-        return <AIBattleGame difficulty={(window as any).aiBattleOptions?.botDifficulty || 'medium'} onBack={handleBackToMenu} />;
+      case 'ai-battle': {
+        const options = (window as any).aiBattleOptions || {};
+        const format = battleFormats.includes(options.format) ? options.format as BattleFormat : 'duel';
+        const difficulty = (['easy', 'medium', 'hard', 'expert'] as BattleDifficulty[]).includes(options.botDifficulty)
+          ? options.botDifficulty as BattleDifficulty
+          : 'medium';
+        return <AIBattleGame difficulty={difficulty} format={format} onBack={handleBackToMenu} />;
+      }
       case 'settings':
         return (
           <SettingsMenu 
@@ -315,204 +316,32 @@ const Index = () => {
       case 'home':
       default:
         return (
-          <div className="space-y-12 animate-fade-in">
-            {/* Hero Section */}
-            <div className="text-center space-y-6 py-12">
-              <h1 className="text-5xl md:text-7xl font-bold bg-game-gradient-primary bg-clip-text text-transparent">
-                {t('game.title')}
-              </h1>
-              <p className="text-xl md:text-2xl text-foreground/80 max-w-3xl mx-auto leading-relaxed">
-                {t('game.description')}
-              </p>
-              {user && (
-                <div className="inline-block px-6 py-3 bg-game-gradient-primary rounded-full text-white font-medium shadow-lg">
-                  {t('common.welcome')}, {user.username}!
-                </div>
-              )}
-            </div>
-
-            {/* Quick Start Actions */}
-            <div className="flex flex-col sm:flex-row gap-4 justify-center items-center">
-              <Button 
-                size="lg"
-                onClick={async () => {
-                  if (!isAuthenticated) {
-                    await loginAsGuest();
-                  }
-                  handleViewChange('game');
-                }}
-                className="bg-game-gradient-primary hover:opacity-90 text-white px-8 py-4 text-lg font-medium rounded-xl shadow-lg hover:shadow-xl transition-all duration-300"
-              >
-                <Play className="w-6 h-6 mr-3" />
-                {isAuthenticated ? t('game.play') : 'Start Guest Playing'}
-              </Button>
-              
-              <Button 
-                size="lg"
-                variant="outline"
-                onClick={() => handleViewChange('multiplayer')}
-                disabled={!isAuthenticated}
-                className="border-2 border-primary px-8 py-4 text-lg font-medium rounded-xl hover:bg-primary hover:text-primary-foreground transition-all duration-300"
-              >
-                <Users className="w-6 h-6 mr-3" />
-                {t('nav.multiplayer')}
-              </Button>
-              
-              {!isAuthenticated && (
-                <>
-                  <Button
-                    size="lg"
-                    variant="outline"
-                    onClick={async () => {
-                      await loginAsGuest();
-                      toast.success(t('auth.guestLoginSuccess') || 'Guest login success');
-                    }}
-                    className="border-2 border-primary px-8 py-4 text-lg font-medium rounded-xl hover:bg-primary hover:text-primary-foreground transition-all duration-300"
-                  >
-                    <Play className="w-6 h-6 mr-3" />
-                    {t('auth.guestLogin') || '游客试玩'}
-                  </Button>
-                  <Button 
-                    size="lg"
-                    onClick={() => setShowAuthModal(true)}
-                    className="bg-game-gradient-secondary hover:opacity-90 text-white px-8 py-4 text-lg font-medium rounded-xl shadow-lg hover:shadow-xl transition-all duration-300"
-                  >
-                    <LogIn className="w-6 h-6 mr-3" />
-                    {t('auth.login')} / {t('auth.register')}
-                  </Button>
-                </>
-              )}
-            </div>
-
-            {/* Game Modes Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6 max-w-7xl mx-auto">
-              <Card className="group hover:shadow-2xl transition-all duration-300 cursor-pointer border-0 bg-card/50 backdrop-blur-sm hover:scale-105" onClick={() => handleGameModeStart('singleplayer', GAME_MODES.find(m => m.id === 'sprint40'))}>
-                <CardContent className="p-6 text-center space-y-3">
-                  <div className="w-16 h-16 mx-auto bg-game-blue/10 rounded-2xl flex items-center justify-center group-hover:bg-game-blue/20 transition-colors">
-                    <Play className="w-8 h-8 text-game-blue" />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-foreground mb-1">{t('game.sprint40')}</h3>
-                    <p className="text-xs text-muted-foreground">{t('game.singlePlayerDesc')}</p>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card className="group hover:shadow-2xl transition-all duration-300 cursor-pointer border-0 bg-card/50 backdrop-blur-sm hover:scale-105" onClick={() => handleGameModeStart('singleplayer', GAME_MODES.find(m => m.id === 'timeAttack2'))}>
-                <CardContent className="p-6 text-center space-y-3">
-                  <div className="w-16 h-16 mx-auto bg-game-orange/10 rounded-2xl flex items-center justify-center group-hover:bg-game-orange/20 transition-colors">
-                    <Trophy className="w-8 h-8 text-game-orange" />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-foreground mb-1">{t('game.ultra2min')}</h3>
-                    <p className="text-xs text-muted-foreground">{t('game.singlePlayerDesc')}</p>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card className="group hover:shadow-2xl transition-all duration-300 cursor-pointer border-0 bg-card/50 backdrop-blur-sm hover:scale-105" onClick={() => handleGameModeStart('singleplayer', GAME_MODES.find(m => m.id === 'endless'))}>
-                <CardContent className="p-6 text-center space-y-3">
-                  <div className="w-16 h-16 mx-auto bg-game-green/10 rounded-2xl flex items-center justify-center group-hover:bg-game-green/20 transition-colors">
-                    <Settings className="w-8 h-8 text-game-green" />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-foreground mb-1">{t('game.endless')}</h3>
-                    <p className="text-xs text-muted-foreground">{t('game.singlePlayerDesc')}</p>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card className={`group hover:shadow-2xl transition-all duration-300 cursor-pointer border-0 bg-card/50 backdrop-blur-sm hover:scale-105 relative ${!isAuthenticated ? 'opacity-75' : ''}`} onClick={() => handleViewChange('practice')}>
-                {!isAuthenticated && (
-                  <div className="absolute top-2 right-2 bg-amber-500 text-white rounded-full w-6 h-6 flex items-center justify-center shadow-md z-10">
-                    <Lock className="w-3 h-3" />
-                  </div>
-                )}
-                <CardContent className="p-6 text-center space-y-3">
-                  <div className="w-16 h-16 mx-auto bg-game-cyan/10 rounded-2xl flex items-center justify-center group-hover:bg-game-cyan/20 transition-colors">
-                    <GraduationCap className="w-8 h-8 text-game-cyan" />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-foreground mb-1">{t('nav.practice')}</h3>
-                    <p className="text-xs text-muted-foreground">{t('practice.description')}</p>
-                    {!isAuthenticated && (
-                      <div className="text-xs text-amber-600 font-medium bg-amber-50 dark:bg-amber-900/30 px-2 py-1 rounded mt-1">
-                        {t('common.needLogin')}
-                      </div>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card className={`group hover:shadow-2xl transition-all duration-300 cursor-pointer border-0 bg-card/50 backdrop-blur-sm hover:scale-105 relative ${!isAuthenticated ? 'opacity-75' : ''}`} onClick={() => handleViewChange('multiplayer')}>
-                {!isAuthenticated && (
-                  <div className="absolute top-2 right-2 bg-amber-500 text-white rounded-full w-6 h-6 flex items-center justify-center shadow-md z-10">
-                    <Lock className="w-3 h-3" />
-                  </div>
-                )}
-                <CardContent className="p-6 text-center space-y-3">
-                  <div className="w-16 h-16 mx-auto bg-game-purple/10 rounded-2xl flex items-center justify-center group-hover:bg-game-purple/20 transition-colors">
-                    <Users className="w-8 h-8 text-game-purple" />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-foreground mb-1">{t('nav.multiplayer')}</h3>
-                    <p className="text-xs text-muted-foreground">{t('game.multiPlayerDesc')}</p>
-                    {!isAuthenticated && (
-                      <div className="text-xs text-amber-600 font-medium bg-amber-50 dark:bg-amber-900/30 px-2 py-1 rounded mt-1">
-                        {t('common.needLogin')}
-                      </div>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-
-            {/* Platform Features */}
-            <div className="bg-card/30 backdrop-blur-sm rounded-3xl p-8 md:p-12 border border-border/50">
-              <h2 className="text-3xl md:text-4xl font-bold text-center mb-8 bg-game-gradient-primary bg-clip-text text-transparent">
-                Platform Features
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                <div className="text-center space-y-4">
-                  <div className="w-16 h-16 mx-auto bg-game-blue/10 rounded-full flex items-center justify-center">
-                    <Trophy className="w-8 h-8 text-game-blue" />
-                  </div>
-                  <h3 className="text-xl font-semibold">Professional Competition</h3>
-                  <p className="text-muted-foreground">Standard SRS system with T-Spin support</p>
-                </div>
-                <div className="text-center space-y-4">
-                  <div className="w-16 h-16 mx-auto bg-game-orange/10 rounded-full flex items-center justify-center">
-                    <Users className="w-8 h-8 text-game-orange" />
-                  </div>
-                  <h3 className="text-xl font-semibold">Social Features</h3>
-                  <p className="text-muted-foreground">Multiplayer battles, room system, friend interactions</p>
-                </div>
-                <div className="text-center space-y-4">
-                  <div className="w-16 h-16 mx-auto bg-game-green/10 rounded-full flex items-center justify-center">
-                    <Play className="w-8 h-8 text-game-green" />
-                  </div>
-                  <h3 className="text-xl font-semibold">Replay System</h3>
-                  <p className="text-muted-foreground">Record and share exciting moments, improve your skills</p>
-                </div>
-              </div>
-            </div>
-
-            {/* Ready to Start */}
-            <div className="text-center space-y-6 py-8">
-              <h2 className="text-2xl md:text-3xl font-bold">Ready to Get Started?</h2>
-              <p className="text-lg text-muted-foreground">Join our gaming community and start your Tetris journey</p>
-              {!isAuthenticated && (
-                <Button 
-                  size="lg"
-                  onClick={() => setShowAuthModal(true)}
-                  className="bg-game-gradient-primary hover:opacity-90 text-white px-10 py-4 text-lg font-medium rounded-xl shadow-lg hover:shadow-xl transition-all duration-300"
-                >
-                  {t('auth.register')} & Start Playing
-                </Button>
-              )}
-            </div>
-
-            {/* Ad Space */}
+          <div className="space-y-8">
+            <ArenaLobby
+              username={user?.username}
+              isAuthenticated={isAuthenticated}
+              onStartEvent={async (format, difficulty) => {
+                if (!isAuthenticated) await loginAsGuest();
+                (window as any).aiBattleOptions = { botDifficulty: difficulty, format };
+                setCurrentView('ai-battle');
+              }}
+              onStartSolo={async (modeId) => {
+                if (!isAuthenticated) await loginAsGuest();
+                handleGameModeStart('singleplayer', GAME_MODES.find((mode) => mode.id === modeId));
+              }}
+              onOpenPractice={async () => {
+                if (!isAuthenticated) await loginAsGuest();
+                setCurrentView('practice');
+              }}
+              onOpenOnline={() => {
+                if (!isAuthenticated) {
+                  setShowAuthModal(true);
+                  return;
+                }
+                handleViewChange('multiplayer');
+              }}
+              onOpenLeaderboard={() => handleViewChange('leaderboard')}
+            />
             <div className="flex justify-center">
               <AdSpace position="bottom" width={728} height={90} />
             </div>
