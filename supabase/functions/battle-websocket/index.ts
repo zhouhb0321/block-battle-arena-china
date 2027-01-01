@@ -1047,38 +1047,61 @@ serve(async (req) => {
     return new Response('Missing roomId', { status: 400 });
   }
 
-  // Authenticate from the JWT (query param for WebSocket clients; header fallback).
-  const authHeader = req.headers.get('Authorization') || '';
-  const token = url.searchParams.get('access_token')
-    || (authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '');
-  if (!token) {
-    return new Response('Missing access token', { status: 401 });
-  }
-
-  const { data: userData, error: userError } = await battleManager.supabase.auth.getUser(token);
-  const user = userData?.user;
-  if (userError || !user) {
-    return new Response('Invalid access token', { status: 401 });
-  }
-
   if (!/^[0-9a-f-]{36}$/i.test(roomId)) {
     return new Response('Invalid room id', { status: 400 });
   }
 
   const { socket, response } = Deno.upgradeWebSocket(req);
+  let authedUser: { id: string; email?: string; user_metadata?: Record<string, unknown> } | null = null;
+  let joined = false;
+  const authDeadline = Date.now() + 15_000;
 
-  socket.onopen = async () => {
+  const tryJoin = async (user: NonNullable<typeof authedUser>) => {
+    if (joined) return;
+    joined = true;
     try {
-      const joined = await battleManager.joinRoom(roomId, user.id, socket, {
+      const ok = await battleManager.joinRoom(roomId, user.id, socket, {
         spectator,
         username: (user.user_metadata as any)?.username || user.email?.split('@')[0] || 'Player',
       });
-      if (!joined) {
-        socket.close(4003, 'Failed to join room');
-      }
+      if (!ok) socket.close(4003, 'Failed to join room');
     } catch (err) {
       console.error('[battle-ws] join failed:', err);
       try { socket.close(1011, 'Join error'); } catch { /* ignore */ }
+    }
+  };
+
+  socket.onopen = () => {
+    battleManager.send(socket, { type: 'auth_required' });
+  };
+
+  socket.onmessage = async (event) => {
+    try {
+      const message = JSON.parse(event.data);
+      if (!authedUser) {
+        if (Date.now() > authDeadline) {
+          socket.close(4001, 'Auth timeout');
+          return;
+        }
+        if (message.type !== 'auth' || typeof message.access_token !== 'string' || !message.access_token.trim()) {
+          socket.close(4001, 'Auth required');
+          return;
+        }
+        const { data: userData, error: userError } = await battleManager.supabase.auth.getUser(
+          message.access_token.trim(),
+        );
+        if (userError || !userData?.user) {
+          socket.close(4001, 'Invalid access token');
+          return;
+        }
+        authedUser = userData.user;
+        battleManager.send(socket, { type: 'auth_ok' });
+        await tryJoin(authedUser);
+        return;
+      }
+    } catch (err) {
+      console.error('[battle-ws] auth handshake failed:', err);
+      try { socket.close(1011, 'Auth error'); } catch { /* ignore */ }
     }
   };
 

@@ -183,12 +183,19 @@ export const useBattleWebSocket = (): BattleWebSocketHook => {
     // 添加 spectator 参数到 WebSocket URL
     const spectatorParam = asSpectator ? '&spectator=true' : '';
     const wsBase = supabaseUrl.replace(/^http/, 'ws');
-    const wsUrl = `${wsBase}/functions/v1/battle-websocket?roomId=${encodeURIComponent(roomId)}${spectatorParam}&access_token=${encodeURIComponent(accessToken)}`;
+    const wsUrl = `${wsBase}/functions/v1/battle-websocket?roomId=${encodeURIComponent(roomId)}${spectatorParam}`;
     
     try {
       const ws = new WebSocket(wsUrl);
+      let handshakeComplete = false;
       
       ws.onopen = () => {
+        ws.send(JSON.stringify({ type: 'auth', access_token: accessToken }));
+      };
+      
+      const onHandshakeReady = () => {
+        if (handshakeComplete) return;
+        handshakeComplete = true;
         console.log('Battle WebSocket connected');
         setIsConnected(true);
         reconnectAttempts.current = 0;
@@ -217,6 +224,14 @@ export const useBattleWebSocket = (): BattleWebSocketHook => {
       ws.onmessage = (event) => {
         try {
           const message = JSON.parse(event.data);
+
+          if (message.type === 'auth_ok') {
+            onHandshakeReady();
+            return;
+          }
+          if (!handshakeComplete && message.type !== 'auth_required') {
+            onHandshakeReady();
+          }
           
           // 处理 pong 响应
           if (message.type === 'pong' && message.pingId) {

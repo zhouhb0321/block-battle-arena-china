@@ -99,7 +99,8 @@ export function requireCronOrServiceRole(req: Request): void {
   throw new HttpError('Forbidden', 403);
 }
 
-const MAX_VALIDATE_REPLAY_BYTES = 2_000_000;
+export const MAX_VALIDATE_REPLAY_BYTES = 2_000_000;
+export const MAX_SAVE_REPLAY_BYTES = 4_000_000;
 
 export async function readJsonBodyLimited(req: Request, maxBytes = MAX_VALIDATE_REPLAY_BYTES): Promise<unknown> {
   const raw = await req.text();
