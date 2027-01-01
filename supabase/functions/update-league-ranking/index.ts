@@ -45,7 +45,7 @@ serve(async (req) => {
       throw fetchError;
     }
 
-    let ranking = existing ?? {
+    const ranking = existing ?? {
       season_id,
       user_id,
       rating: 1500,
