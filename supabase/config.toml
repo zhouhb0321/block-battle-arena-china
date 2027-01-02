@@ -38,3 +38,12 @@ verify_jwt = false
 
 [functions.update-league-ranking]
 verify_jwt = false
+
+[functions.admin-users]
+verify_jwt = false
+
+[functions.admin-billing]
+verify_jwt = false
+
+[functions.admin-ads]
+verify_jwt = false

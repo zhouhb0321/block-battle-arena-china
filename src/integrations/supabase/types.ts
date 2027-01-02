@@ -22,6 +22,8 @@ export type Database = {
           id: string
           language: string | null
           region: string | null
+          session_id: string | null
+          slot_code: string | null
           timestamp: string | null
           user_id: string | null
         }
@@ -32,6 +34,8 @@ export type Database = {
           id?: string
           language?: string | null
           region?: string | null
+          session_id?: string | null
+          slot_code?: string | null
           timestamp?: string | null
           user_id?: string | null
         }
@@ -42,6 +46,8 @@ export type Database = {
           id?: string
           language?: string | null
           region?: string | null
+          session_id?: string | null
+          slot_code?: string | null
           timestamp?: string | null
           user_id?: string | null
         }
@@ -52,6 +58,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "advertisements"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_clicks_slot_code_fkey"
+            columns: ["slot_code"]
+            isOneToOne: false
+            referencedRelation: "ad_slots"
+            referencedColumns: ["code"]
           },
         ]
       }
@@ -64,6 +77,7 @@ export type Database = {
           language: string | null
           region: string | null
           session_id: string | null
+          slot_code: string | null
           timestamp: string | null
           user_agent: string | null
           user_id: string | null
@@ -76,6 +90,7 @@ export type Database = {
           language?: string | null
           region?: string | null
           session_id?: string | null
+          slot_code?: string | null
           timestamp?: string | null
           user_agent?: string | null
           user_id?: string | null
@@ -88,6 +103,7 @@ export type Database = {
           language?: string | null
           region?: string | null
           session_id?: string | null
+          slot_code?: string | null
           timestamp?: string | null
           user_agent?: string | null
           user_id?: string | null
@@ -99,6 +115,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "advertisements"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_impressions_slot_code_fkey"
+            columns: ["slot_code"]
+            isOneToOne: false
+            referencedRelation: "ad_slots"
+            referencedColumns: ["code"]
           },
         ]
       }
@@ -126,6 +149,48 @@ export type Database = {
           details?: Json | null
           id?: string
           timestamp?: string | null
+        }
+        Relationships: []
+      }
+      ad_slots: {
+        Row: {
+          code: string
+          created_at: string
+          description: string | null
+          is_active: boolean
+          max_ads_per_view: number
+          name: string
+          placement_page: string
+          recommended_height: number
+          recommended_width: number
+          rotation_mode: string
+          updated_at: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          description?: string | null
+          is_active?: boolean
+          max_ads_per_view?: number
+          name: string
+          placement_page: string
+          recommended_height: number
+          recommended_width: number
+          rotation_mode?: string
+          updated_at?: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          description?: string | null
+          is_active?: boolean
+          max_ads_per_view?: number
+          name?: string
+          placement_page?: string
+          recommended_height?: number
+          recommended_width?: number
+          rotation_mode?: string
+          updated_at?: string
         }
         Relationships: []
       }
@@ -168,6 +233,7 @@ export type Database = {
       advertisements: {
         Row: {
           ab_test_group: string | null
+          advertiser_id: string | null
           budget: number | null
           clicks: number
           content: string
@@ -182,13 +248,18 @@ export type Database = {
           position: string
           priority: number | null
           region: string | null
+          review_status: string
+          slot_code: string
           spent: number | null
           start_date: string | null
           target_url: string | null
           title: string
+          updated_at: string
+          weight: number
         }
         Insert: {
           ab_test_group?: string | null
+          advertiser_id?: string | null
           budget?: number | null
           clicks?: number
           content: string
@@ -203,13 +274,18 @@ export type Database = {
           position: string
           priority?: number | null
           region?: string | null
+          review_status?: string
+          slot_code?: string
           spent?: number | null
           start_date?: string | null
           target_url?: string | null
           title: string
+          updated_at?: string
+          weight?: number
         }
         Update: {
           ab_test_group?: string | null
+          advertiser_id?: string | null
           budget?: number | null
           clicks?: number
           content?: string
@@ -224,10 +300,175 @@ export type Database = {
           position?: string
           priority?: number | null
           region?: string | null
+          review_status?: string
+          slot_code?: string
           spent?: number | null
           start_date?: string | null
           target_url?: string | null
           title?: string
+          updated_at?: string
+          weight?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "advertisements_advertiser_id_fkey"
+            columns: ["advertiser_id"]
+            isOneToOne: false
+            referencedRelation: "advertisers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "advertisements_slot_code_fkey"
+            columns: ["slot_code"]
+            isOneToOne: false
+            referencedRelation: "ad_slots"
+            referencedColumns: ["code"]
+          },
+        ]
+      }
+      advertiser_settlements: {
+        Row: {
+          advertiser_id: string
+          amount_cents: number
+          billing_model: string
+          billing_period: string
+          clicks_billed: number
+          created_at: string
+          currency: string
+          id: string
+          impressions_billed: number
+          invoice_no: string | null
+          notes: string | null
+          operator_id: string | null
+          paid_at: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          advertiser_id: string
+          amount_cents?: number
+          billing_model?: string
+          billing_period: string
+          clicks_billed?: number
+          created_at?: string
+          currency?: string
+          id?: string
+          impressions_billed?: number
+          invoice_no?: string | null
+          notes?: string | null
+          operator_id?: string | null
+          paid_at?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          advertiser_id?: string
+          amount_cents?: number
+          billing_model?: string
+          billing_period?: string
+          clicks_billed?: number
+          created_at?: string
+          currency?: string
+          id?: string
+          impressions_billed?: number
+          invoice_no?: string | null
+          notes?: string | null
+          operator_id?: string | null
+          paid_at?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "advertiser_settlements_advertiser_id_fkey"
+            columns: ["advertiser_id"]
+            isOneToOne: false
+            referencedRelation: "advertisers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      advertisers: {
+        Row: {
+          brand_name: string
+          company_name: string
+          contact_email: string
+          contact_name: string
+          contact_phone: string | null
+          contract_end: string | null
+          contract_start: string | null
+          created_at: string
+          created_by: string | null
+          currency: string
+          id: string
+          industry: string | null
+          license_doc_url: string | null
+          license_no: string | null
+          logo_url: string | null
+          notes: string | null
+          review_notes: string | null
+          review_status: string
+          reviewed_at: string | null
+          reviewed_by: string | null
+          spent_cents: number
+          status: string
+          total_budget_cents: number
+          updated_at: string
+          website_url: string | null
+        }
+        Insert: {
+          brand_name: string
+          company_name: string
+          contact_email: string
+          contact_name: string
+          contact_phone?: string | null
+          contract_end?: string | null
+          contract_start?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          id?: string
+          industry?: string | null
+          license_doc_url?: string | null
+          license_no?: string | null
+          logo_url?: string | null
+          notes?: string | null
+          review_notes?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          spent_cents?: number
+          status?: string
+          total_budget_cents?: number
+          updated_at?: string
+          website_url?: string | null
+        }
+        Update: {
+          brand_name?: string
+          company_name?: string
+          contact_email?: string
+          contact_name?: string
+          contact_phone?: string | null
+          contract_end?: string | null
+          contract_start?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          id?: string
+          industry?: string | null
+          license_doc_url?: string | null
+          license_no?: string | null
+          logo_url?: string | null
+          notes?: string | null
+          review_notes?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          spent_cents?: number
+          status?: string
+          total_budget_cents?: number
+          updated_at?: string
+          website_url?: string | null
         }
         Relationships: []
       }
@@ -480,6 +721,77 @@ export type Database = {
           tournament_type?: string | null
         }
         Relationships: []
+      }
+      billing_orders: {
+        Row: {
+          amount_cents: number
+          channel: string
+          created_at: string
+          currency: string
+          external_ref: string | null
+          id: string
+          metadata: Json
+          notes: string | null
+          operator_id: string | null
+          order_no: string
+          paid_at: string | null
+          period_end: string | null
+          period_start: string | null
+          plan_code: string | null
+          refunded_at: string | null
+          status: string
+          updated_at: string
+          user_id: string | null
+        }
+        Insert: {
+          amount_cents: number
+          channel: string
+          created_at?: string
+          currency?: string
+          external_ref?: string | null
+          id?: string
+          metadata?: Json
+          notes?: string | null
+          operator_id?: string | null
+          order_no: string
+          paid_at?: string | null
+          period_end?: string | null
+          period_start?: string | null
+          plan_code?: string | null
+          refunded_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string | null
+        }
+        Update: {
+          amount_cents?: number
+          channel?: string
+          created_at?: string
+          currency?: string
+          external_ref?: string | null
+          id?: string
+          metadata?: Json
+          notes?: string | null
+          operator_id?: string | null
+          order_no?: string
+          paid_at?: string | null
+          period_end?: string | null
+          period_start?: string | null
+          plan_code?: string | null
+          refunded_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "billing_orders_plan_code_fkey"
+            columns: ["plan_code"]
+            isOneToOne: false
+            referencedRelation: "membership_plans"
+            referencedColumns: ["code"]
+          },
+        ]
       }
       compressed_replays: {
         Row: {
@@ -1090,6 +1402,63 @@ export type Database = {
           },
         ]
       }
+      membership_plans: {
+        Row: {
+          billing_interval: string
+          code: string
+          created_at: string
+          currency: string
+          description: string | null
+          entitlements: Json
+          id: string
+          is_active: boolean
+          name: string
+          price_cents: number
+          sort_order: number
+          stripe_price_id: string | null
+          stripe_product_id: string | null
+          tier: string
+          trial_days: number
+          updated_at: string
+        }
+        Insert: {
+          billing_interval: string
+          code: string
+          created_at?: string
+          currency?: string
+          description?: string | null
+          entitlements?: Json
+          id?: string
+          is_active?: boolean
+          name: string
+          price_cents: number
+          sort_order?: number
+          stripe_price_id?: string | null
+          stripe_product_id?: string | null
+          tier: string
+          trial_days?: number
+          updated_at?: string
+        }
+        Update: {
+          billing_interval?: string
+          code?: string
+          created_at?: string
+          currency?: string
+          description?: string | null
+          entitlements?: Json
+          id?: string
+          is_active?: boolean
+          name?: string
+          price_cents?: number
+          sort_order?: number
+          stripe_price_id?: string | null
+          stripe_product_id?: string | null
+          tier?: string
+          trial_days?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       password_reset_tokens: {
         Row: {
           created_at: string | null
@@ -1262,6 +1631,27 @@ export type Database = {
           },
         ]
       }
+      role_permissions: {
+        Row: {
+          created_at: string
+          description: string | null
+          permission: string
+          role: Database["public"]["Enums"]["app_role"]
+        }
+        Insert: {
+          created_at?: string
+          description?: string | null
+          permission: string
+          role: Database["public"]["Enums"]["app_role"]
+        }
+        Update: {
+          created_at?: string
+          description?: string | null
+          permission?: string
+          role?: Database["public"]["Enums"]["app_role"]
+        }
+        Relationships: []
+      }
       room_messages: {
         Row: {
           created_at: string | null
@@ -1402,13 +1792,46 @@ export type Database = {
         }
         Relationships: []
       }
+      stripe_webhook_events: {
+        Row: {
+          event_created_at: string
+          event_id: string
+          event_type: string
+          payload_summary: Json
+          processed_at: string
+          status: string
+        }
+        Insert: {
+          event_created_at: string
+          event_id: string
+          event_type: string
+          payload_summary?: Json
+          processed_at?: string
+          status?: string
+        }
+        Update: {
+          event_created_at?: string
+          event_id?: string
+          event_type?: string
+          payload_summary?: Json
+          processed_at?: string
+          status?: string
+        }
+        Relationships: []
+      }
       subscribers: {
         Row: {
+          cancel_at_period_end: boolean
           created_at: string
+          current_period_start: string | null
           email: string
           friend_limit: number | null
           id: string
+          plan_code: string | null
+          source: string
+          status: string
           stripe_customer_id: string | null
+          stripe_subscription_id: string | null
           subscribed: boolean
           subscription_end: string | null
           subscription_tier: string | null
@@ -1417,11 +1840,17 @@ export type Database = {
           username_changes_used: number | null
         }
         Insert: {
+          cancel_at_period_end?: boolean
           created_at?: string
+          current_period_start?: string | null
           email: string
           friend_limit?: number | null
           id?: string
+          plan_code?: string | null
+          source?: string
+          status?: string
           stripe_customer_id?: string | null
+          stripe_subscription_id?: string | null
           subscribed?: boolean
           subscription_end?: string | null
           subscription_tier?: string | null
@@ -1430,11 +1859,17 @@ export type Database = {
           username_changes_used?: number | null
         }
         Update: {
+          cancel_at_period_end?: boolean
           created_at?: string
+          current_period_start?: string | null
           email?: string
           friend_limit?: number | null
           id?: string
+          plan_code?: string | null
+          source?: string
+          status?: string
           stripe_customer_id?: string | null
+          stripe_subscription_id?: string | null
           subscribed?: boolean
           subscription_end?: string | null
           subscription_tier?: string | null
@@ -1442,7 +1877,15 @@ export type Database = {
           user_id?: string | null
           username_changes_used?: number | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "subscribers_plan_code_fkey"
+            columns: ["plan_code"]
+            isOneToOne: false
+            referencedRelation: "membership_plans"
+            referencedColumns: ["code"]
+          },
+        ]
       }
       user_badges: {
         Row: {
@@ -1579,7 +2022,11 @@ export type Database = {
       }
       user_profiles: {
         Row: {
+          account_status: string
           avatar_url: string | null
+          ban_reason: string | null
+          banned_by: string | null
+          banned_until: string | null
           best_apm: number
           best_pps: number
           created_at: string
@@ -1588,6 +2035,7 @@ export type Database = {
           games_played: number
           games_won: number
           id: string
+          last_seen_at: string | null
           rank: string
           rating: number
           subscription_tier: string | null
@@ -1601,7 +2049,11 @@ export type Database = {
           username_last_changed_at: string | null
         }
         Insert: {
+          account_status?: string
           avatar_url?: string | null
+          ban_reason?: string | null
+          banned_by?: string | null
+          banned_until?: string | null
           best_apm?: number
           best_pps?: number
           created_at?: string
@@ -1610,6 +2062,7 @@ export type Database = {
           games_played?: number
           games_won?: number
           id: string
+          last_seen_at?: string | null
           rank?: string
           rating?: number
           subscription_tier?: string | null
@@ -1623,7 +2076,11 @@ export type Database = {
           username_last_changed_at?: string | null
         }
         Update: {
+          account_status?: string
           avatar_url?: string | null
+          ban_reason?: string | null
+          banned_by?: string | null
+          banned_until?: string | null
           best_apm?: number
           best_pps?: number
           created_at?: string
@@ -1632,6 +2089,7 @@ export type Database = {
           games_played?: number
           games_won?: number
           id?: string
+          last_seen_at?: string | null
           rank?: string
           rating?: number
           subscription_tier?: string | null
@@ -1848,20 +2306,26 @@ export type Database = {
       }
       cleanup_expired_rooms: { Args: never; Returns: undefined }
       cleanup_expired_sessions: { Args: never; Returns: undefined }
+      get_my_permissions: { Args: never; Returns: string[] }
       get_public_ads: {
-        Args: { _position: string }
+        Args: { _slot_code?: string }
         Returns: {
+          ab_test_group: string | null
           ad_position: string
+          advertiser_brand: string | null
           content: string
           end_date: string
           frequency_cap: number
           id: string
           image_url: string
           language: string
+          priority: number
           region: string
+          slot_code: string
           start_date: string
           target_url: string
           title: string
+          weight: number
         }[]
       }
       get_subscribers_safe: {
@@ -1905,6 +2369,10 @@ export type Database = {
           team_mode: boolean
         }[]
       }
+      has_permission: {
+        Args: { _perm: string; _user_id: string }
+        Returns: boolean
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -1913,9 +2381,23 @@ export type Database = {
         Returns: boolean
       }
       is_admin: { Args: { _user_id: string }; Returns: boolean }
+      is_user_banned: { Args: { _user_id: string }; Returns: boolean }
       join_room_by_code: { Args: { room_code_input: string }; Returns: Json }
       realtime_is_pm_participant: { Args: { _topic: string }; Returns: boolean }
       realtime_is_room_member: { Args: { _topic: string }; Returns: boolean }
+      record_ad_event: {
+        Args: {
+          _ad_id: string
+          _clicked_url?: string
+          _device_type?: string
+          _event_type: string
+          _language?: string
+          _region?: string
+          _session_id?: string
+          _slot_code?: string
+        }
+        Returns: Json
+      }
       upsert_user_session: {
         Args: {
           _expires_at: string
@@ -1928,7 +2410,13 @@ export type Database = {
       }
     }
     Enums: {
-      app_role: "admin" | "moderator" | "user"
+      app_role:
+        | "admin"
+        | "ops_admin"
+        | "ad_manager"
+        | "finance_viewer"
+        | "moderator"
+        | "user"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -2056,7 +2544,14 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      app_role: ["admin", "moderator", "user"],
+      app_role: [
+        "admin",
+        "ops_admin",
+        "ad_manager",
+        "finance_viewer",
+        "moderator",
+        "user",
+      ],
     },
   },
 } as const
