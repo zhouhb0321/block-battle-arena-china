@@ -17,16 +17,20 @@ interface SecurityEvent {
 }
 
 const SecurityDashboard: React.FC = () => {
-  const { user } = useAuth();
+  const { hasPermission } = useAuth();
+  const canReadAudit = hasPermission('audit.read');
   const [securityEvents, setSecurityEvents] = useState<SecurityEvent[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     loadSecurityEvents();
-  }, []);
+  }, [canReadAudit]);
 
   const loadSecurityEvents = async () => {
-    if (!user?.isAdmin) return;
+    if (!canReadAudit) {
+      setLoading(false);
+      return;
+    }
     
     try {
       const { data, error } = await supabase
@@ -58,7 +62,7 @@ const SecurityDashboard: React.FC = () => {
     return <Badge variant="secondary">{eventType}</Badge>;
   };
 
-  if (!user?.isAdmin) {
+  if (!canReadAudit) {
     return (
       <Card>
         <CardContent className="text-center py-8">

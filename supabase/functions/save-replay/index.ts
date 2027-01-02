@@ -1,6 +1,11 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { HttpError, MAX_SAVE_REPLAY_BYTES, readJsonBodyLimited } from '../_shared/security.ts';
+import {
+  assertUserNotBanned,
+  HttpError,
+  MAX_SAVE_REPLAY_BYTES,
+  readJsonBodyLimited,
+} from '../_shared/security.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -281,6 +286,15 @@ serve(async (req) => {
     if (userError || !user) {
       return new Response(JSON.stringify({ valid: false, saved: false, errors: ['Invalid token'], warnings: [] }),
         { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+
+    try {
+      await assertUserNotBanned(supabase, user.id);
+    } catch (banErr) {
+      const status = banErr instanceof HttpError ? banErr.status : 403;
+      const message = banErr instanceof HttpError ? banErr.message : 'Account is banned';
+      return new Response(JSON.stringify({ valid: false, saved: false, errors: [message], warnings: [] }),
+        { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
     let body: Record<string, unknown>;

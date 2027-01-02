@@ -15,7 +15,6 @@ import ReplaySystem from '@/components/ReplaySystem';
 import LeaderboardView from '@/components/LeaderboardView';
 import ProfilePage from '@/components/ProfilePage';
 
-import AdminPanel from '@/components/AdminPanel';
 import AdSpace from '@/components/AdSpace';
 import TeamGameArea from '@/components/game/TeamGameArea';
 import { AIBattleGame } from '@/components/game/AIBattleGame';
@@ -32,12 +31,13 @@ import type { ViewType } from '@/types/navigation';
 import { GAME_MODES } from '@/utils/gameTypes';
 
 const Index = () => {
-  const { user, isAuthenticated, loginAsGuest } = useAuth();
+  const { user, isAuthenticated, loginAsGuest, hasPermission, checkSubscription } = useAuth();
   const { t } = useLanguage();
   const [currentView, setCurrentView] = useState<ViewType>('home');
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [battleRoomId, setBattleRoomId] = useState<string | null>(null);
   const [pendingRoomCode, setPendingRoomCode] = useState<string | null>(null);
+  const [pendingSubscriptionSync, setPendingSubscriptionSync] = useState(false);
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const location = useLocation();
@@ -73,10 +73,20 @@ const Index = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // 检查 URL 参数中的房间号
+  // 检查 URL 参数中的房间号或支付回跳状态
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
     const roomCode = urlParams.get('room');
+    const subscriptionResult = urlParams.get('subscription');
+
+    if (subscriptionResult === 'success') {
+      window.history.replaceState({}, document.title, window.location.pathname);
+      toast.success('支付成功，正在同步您的会员权益...');
+      setPendingSubscriptionSync(true);
+    } else if (subscriptionResult === 'cancelled') {
+      window.history.replaceState({}, document.title, window.location.pathname);
+      toast.info('已取消本次订阅结账');
+    }
     
     if (roomCode) {
       console.log('[Index] 检测到房间号参数:', roomCode);
@@ -101,6 +111,14 @@ const Index = () => {
       setPendingRoomCode(null);
     }
   }, [isAuthenticated, pendingRoomCode]);
+
+  // 支付回跳后，等待登录会话恢复完成再与 Stripe 同步会员权益
+  useEffect(() => {
+    if (pendingSubscriptionSync && isAuthenticated && user && !user.isGuest) {
+      setPendingSubscriptionSync(false);
+      void checkSubscription({ syncWithStripe: true });
+    }
+  }, [pendingSubscriptionSync, isAuthenticated, user, checkSubscription]);
 
   // 通过房间号加入房间
   const handleJoinRoomByCode = async (roomCode: string) => {
@@ -160,9 +178,13 @@ const Index = () => {
       return;
     }
     
-    // 管理员权限检查
-    if (view === 'admin' && !user?.isAdmin) {
-      console.log('非管理员用户尝试访问管理面板');
+    // 管理员权限检查：跳转独立 /admin 路由
+    if (view === 'admin') {
+      if (!hasPermission('admin.access')) {
+        toast.error('当前账号无管理后台访问权限');
+        return;
+      }
+      navigate('/admin');
       return;
     }
     
@@ -296,7 +318,7 @@ const Index = () => {
           </div>
         );
       case 'admin':
-        return <AdminPanel />;
+        return null;
       case 'battle-history':
         return (
           <BattleHistoryPage 

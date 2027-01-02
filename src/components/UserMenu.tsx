@@ -77,7 +77,8 @@ const KEYBOARD_SHORTCUTS: Record<string, { action: string; label: string }> = {
 };
 
 const UserMenu: React.FC<UserMenuProps> = ({ onNavigate }) => {
-  const { user, signOut } = useAuth();
+  const { user, signOut, hasPermission } = useAuth();
+  const canOpenAdmin = hasPermission('admin.access');
   const { t } = useLanguage();
   const gameRecording = useGameRecording();
   const { unreadCount } = useUnreadMessages();
@@ -197,7 +198,7 @@ const UserMenu: React.FC<UserMenuProps> = ({ onNavigate }) => {
                   <span className="hidden sm:inline text-sm max-w-[100px] truncate">
                     {user.username || user.email}
                   </span>
-                  {user.isAdmin && (
+                  {canOpenAdmin && (
                     <Badge variant="destructive" className="text-xs px-1 py-0 hidden sm:inline-flex">
                       {t('admin')}
                     </Badge>
@@ -310,7 +311,7 @@ const UserMenu: React.FC<UserMenuProps> = ({ onNavigate }) => {
               'L'
             )}
             
-            {user.isAdmin && (
+            {canOpenAdmin && (
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => onNavigate('admin')}>

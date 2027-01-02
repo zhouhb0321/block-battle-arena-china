@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { assertUserNotBanned, HttpError } from '../_shared/security.ts';
 
 const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
 const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -257,9 +258,17 @@ serve(async (req) => {
           socket.close(4001, 'Auth required');
           return;
         }
-        void rankedQueue['supabase'].auth.getUser(message.access_token.trim()).then(({ data, error }) => {
+        void rankedQueue['supabase'].auth.getUser(message.access_token.trim()).then(async ({ data, error }) => {
           if (error || !data?.user) {
             socket.close(4001, 'Invalid access token');
+            return;
+          }
+          try {
+            await assertUserNotBanned(rankedQueue['supabase'], data.user.id);
+          } catch (banErr) {
+            const msg = banErr instanceof HttpError ? banErr.message : 'Account is banned';
+            rankedQueue['send'](socket, { type: 'error', code: 'account_banned', message: msg });
+            socket.close(4003, msg.slice(0, 120));
             return;
           }
           user = data.user;
