@@ -59,7 +59,6 @@ const AdminPanel: React.FC = () => {
       });
     }
     if (canReadAds) {
-      // Phase 4 integration point: mount AdvertiserManagement tab (permission: ads.read / ads.manage / ads.settlements) right here.
       tabs.push({
         id: 'ads',
         label: '广告管理',
@@ -175,22 +174,22 @@ const AdminPanel: React.FC = () => {
           )}
 
           {canReadAds && (
-            <>
-              {/* Phase 4 integration point: <TabsContent value="advertisers"><AdvertiserManagement /></TabsContent> */}
-              <TabsContent value="ads" className="space-y-4">
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                      <Megaphone className="w-5 h-5" />
-                      广告管理
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <AdvertisingManagementPro />
-                  </CardContent>
-                </Card>
-              </TabsContent>
-            </>
+            <TabsContent value="ads" className="space-y-4">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Megaphone className="w-5 h-5" />
+                    广告管理
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <AdvertisingManagementPro
+                    canManage={hasPermission('ads.manage')}
+                    canManageSettlements={hasPermission('ads.settlements')}
+                  />
+                </CardContent>
+              </Card>
+            </TabsContent>
           )}
 
           {canReadAudit && (
