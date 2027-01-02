@@ -12,6 +12,7 @@ import { RotateCcw, Home, Play, Eye } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useBadgeUnlocker } from '@/hooks/useBadgeUnlocker';
 import { hasLocalReplay, LOCAL_REPLAY_READY_EVENT } from '@/replay/localReplayStore';
+import AdSpace from '@/components/AdSpace';
 
 interface GameOverDialogProps {
   isOpen: boolean;
@@ -139,6 +140,12 @@ const GameOverDialog: React.FC<GameOverDialogProps> = ({
             </div>
           </div>
         </div>
+
+        {isOpen && (
+          <div className="flex justify-center -mt-2 mb-1">
+            <AdSpace slotCode="post_match_card" />
+          </div>
+        )}
 
         <DialogFooter className="flex flex-col gap-2 sm:flex-row">
           {canWatchReplay && onWatchReplay && (

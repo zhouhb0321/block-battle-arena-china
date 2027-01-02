@@ -364,8 +364,8 @@ const Index = () => {
               }}
               onOpenLeaderboard={() => handleViewChange('leaderboard')}
             />
-            <div className="flex justify-center">
-              <AdSpace position="bottom" width={728} height={90} />
+            <div className="flex justify-center px-2 pb-4">
+              <AdSpace slotCode="lobby_bottom" className="w-full" />
             </div>
           </div>
         );

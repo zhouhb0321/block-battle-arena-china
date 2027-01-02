@@ -7,6 +7,7 @@ import { useGameLogic } from '@/hooks/useGameLogic';
 import { useKeyboardControls } from '@/hooks/useKeyboardControls';
 import { useUserSettings } from '@/hooks/useUserSettings';
 import { useAuth } from '@/contexts/AuthContext';
+import AdSpace from '@/components/AdSpace';
 import { findBestPlacementWithHold, getAIThinkTime, getAIActionStep } from '@/utils/aiEngine';
 import { calculateAttack } from '@/utils/garbageSystem';
 import { buildPieceSequence } from '@/utils/pieceGeneration';
@@ -622,6 +623,7 @@ export const AIBattleGame: React.FC<AIBattleGameProps> = ({ difficulty, format =
             <p className="text-sm text-muted-foreground">
               {sealedSummary || '正在封存本局成绩…'}
             </p>
+            <AdSpace slotCode="post_match_card" className="mx-auto" />
             <div className="flex justify-center gap-3">
               <Button onClick={continueMatch}>{continueLabel}</Button>
               <Button variant="outline" onClick={onBack}>返回大厅</Button>

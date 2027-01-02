@@ -29,6 +29,7 @@ import {
 import { useModalClose } from '@/hooks/useModalClose';
 import { useUnreadMessages } from '@/hooks/useUnreadMessages';
 import { useUserLevel } from '@/hooks/useUserLevel';
+import MemberBadge from '@/components/MemberBadge';
 
 // Separate BadgeCollection modal component for proper close handling
 const BadgeCollectionModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
@@ -77,7 +78,7 @@ const KEYBOARD_SHORTCUTS: Record<string, { action: string; label: string }> = {
 };
 
 const UserMenu: React.FC<UserMenuProps> = ({ onNavigate }) => {
-  const { user, signOut, hasPermission } = useAuth();
+  const { user, signOut, hasPermission, subscription, entitlements } = useAuth();
   const canOpenAdmin = hasPermission('admin.access');
   const { t } = useLanguage();
   const gameRecording = useGameRecording();
@@ -198,6 +199,7 @@ const UserMenu: React.FC<UserMenuProps> = ({ onNavigate }) => {
                   <span className="hidden sm:inline text-sm max-w-[100px] truncate">
                     {user.username || user.email}
                   </span>
+                  {!user.isGuest && <MemberBadge entitlements={entitlements} className="hidden sm:inline-flex" />}
                   {canOpenAdmin && (
                     <Badge variant="destructive" className="text-xs px-1 py-0 hidden sm:inline-flex">
                       {t('admin')}
@@ -221,11 +223,25 @@ const UserMenu: React.FC<UserMenuProps> = ({ onNavigate }) => {
             className="w-56 sm:w-64 max-h-[80vh] overflow-y-auto"
             sideOffset={8}
           >
-            <DropdownMenuLabel className="flex flex-col py-3">
+            <DropdownMenuLabel className="flex flex-col py-3 gap-1">
               <span className="font-medium truncate">{user.username || user.email}</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <MemberBadge entitlements={entitlements} />
+                {canOpenAdmin && (
+                  <Badge variant="destructive" className="text-[10px] px-1 py-0">
+                    {t('admin')}
+                  </Badge>
+                )}
+              </div>
               <span className="text-sm text-muted-foreground">
                 {t('level')} {userLevel?.level ?? 1}
               </span>
+              {entitlements.isMember && subscription.subscription_end && (
+                <span className="text-xs text-muted-foreground">
+                  {t('membership.expiresPrefix') || '会员至'}{' '}
+                  {new Date(subscription.subscription_end).toLocaleDateString('zh-CN')}
+                </span>
+              )}
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             

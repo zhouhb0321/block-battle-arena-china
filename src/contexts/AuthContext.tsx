@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { toast } from 'sonner';
 import { supabase, supabaseUrl } from '@/integrations/supabase/client';
@@ -10,6 +10,11 @@ import {
   isAccountCurrentlyBanned,
   type AdminPermission,
 } from '@/utils/commercialOps';
+import {
+  deriveMemberEntitlements,
+  type MemberEntitlements,
+  type PlanEntitlementsPayload,
+} from '@/utils/entitlements';
 
 // Derive the project id from the configured URL instead of hard-coding it.
 const supabaseProjectId = (() => {
@@ -58,6 +63,7 @@ interface AuthContextType {
   loading: boolean;
   isAuthenticated: boolean;
   subscription: SubscriptionStatus;
+  entitlements: MemberEntitlements;
   permissions: string[];
   hasPermission: (permission: AdminPermission | string) => boolean;
   banNotice: string | null;
@@ -88,8 +94,40 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [subscription, setSubscription] = useState<SubscriptionStatus>(EMPTY_SUBSCRIPTION);
+  const [planEntitlements, setPlanEntitlements] = useState<PlanEntitlementsPayload | null>(null);
   const [permissions, setPermissions] = useState<string[]>([]);
   const [banNotice, setBanNotice] = useState<string | null>(null);
+
+  const entitlements = useMemo<MemberEntitlements>(
+    () => deriveMemberEntitlements(subscription, planEntitlements),
+    [subscription, planEntitlements],
+  );
+
+  // Sync plan-specific entitlements JSON when user holds a plan_code.
+  useEffect(() => {
+    let active = true;
+    const planCode = subscription.plan_code;
+    if (!subscription.subscribed || !planCode) {
+      setPlanEntitlements(null);
+      return;
+    }
+    void supabase
+      .from('membership_plans')
+      .select('entitlements')
+      .eq('code', planCode)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!active) return;
+        if (data?.entitlements && typeof data.entitlements === 'object') {
+          setPlanEntitlements(data.entitlements as PlanEntitlementsPayload);
+        } else {
+          setPlanEntitlements(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [subscription.subscribed, subscription.plan_code]);
 
   const clearBanNotice = useCallback(() => setBanNotice(null), []);
 
@@ -180,19 +218,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  const logSecurityEvent = async (eventType: string, eventData: Record<string, unknown>) => {
-    try {
-      await supabase.from('security_events').insert({
-        user_id: (eventData.user_id as string | undefined) || user?.id,
-        event_type: eventType,
-        event_data: eventData,
-        ip_address: null,
-        user_agent: navigator.userAgent,
-      });
-    } catch (error) {
-      console.warn('Failed to log security event:', error);
-    }
-  };
+  const logSecurityEvent = useCallback((eventType: string, eventData: Record<string, unknown>) => {
+    // Client-side diagnostics only; authoritative security_events writes happen server-side via service_role.
+    debugLog.auth(`[security:${eventType}]`, eventData);
+  }, []);
 
   const forceSignOutBannedUser = useCallback(async (message: string) => {
     setBanNotice(message);
@@ -206,6 +235,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
     setSession(null);
     setSubscription(EMPTY_SUBSCRIPTION);
+    setPlanEntitlements(null);
     setPermissions([]);
   }, []);
 
@@ -564,6 +594,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(null);
       setSession(null);
       setSubscription(EMPTY_SUBSCRIPTION);
+      setPlanEntitlements(null);
       setPermissions([]);
 
       await logSecurityEvent('user_logout', {
@@ -625,6 +656,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSession(guestSession as unknown as Session);
       setPermissions([]);
       setSubscription(EMPTY_SUBSCRIPTION);
+      setPlanEntitlements(null);
     } catch (error) {
       debugLog.error('访客登录过程中发生错误', error);
       throw error;
@@ -645,6 +677,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     loading,
     isAuthenticated: !!user,
     subscription,
+    entitlements,
     permissions,
     hasPermission,
     banNotice,

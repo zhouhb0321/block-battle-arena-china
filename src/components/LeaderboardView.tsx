@@ -11,6 +11,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { toast } from 'sonner';
 import { verifiedReplayFilterEnabled } from '@/utils/replaySchema';
 import { filterVerifiedReplayRows } from '@/utils/replayIntegrity';
+import AdSpace from '@/components/AdSpace';
 
 interface LeaderboardEntry {
   id: string;
@@ -270,7 +271,8 @@ const LeaderboardView: React.FC<LeaderboardViewProps> = ({ onBack }) => {
         />
       </div>
 
-      <Tabs defaultValue="sprint40" className="w-full">
+      <div className="flex flex-col lg:flex-row gap-6 items-start">
+        <Tabs defaultValue="sprint40" className="w-full flex-1 min-w-0">
         <TabsList className="grid w-full grid-cols-2">
           <TabsTrigger value="sprint40">{t('leaderboard.sprint40Tab')}</TabsTrigger>
           <TabsTrigger value="timeAttack2">{t('leaderboard.timeAttack2Tab')}</TabsTrigger>
@@ -318,6 +320,11 @@ const LeaderboardView: React.FC<LeaderboardViewProps> = ({ onBack }) => {
           </Card>
         </TabsContent>
       </Tabs>
+
+        <aside className="w-full lg:w-[300px] shrink-0 flex justify-center lg:sticky lg:top-4">
+          <AdSpace slotCode="leaderboard_sidebar" />
+        </aside>
+      </div>
     </div>
   );
 };

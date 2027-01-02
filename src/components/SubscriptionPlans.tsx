@@ -8,6 +8,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { Check, Star, Zap, Crown, X, RefreshCw, ExternalLink, MailCheck } from 'lucide-react';
 import { useModalClose } from '@/hooks/useModalClose';
 import { formatCurrencyCents, SUBSCRIPTION_SOURCE_LABELS } from '@/utils/commercialOps';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface MembershipPlanRow {
   code: string;
@@ -94,7 +95,13 @@ const INTERVAL_LABEL: Record<string, string> = {
   lifetime: '永久',
 };
 
+function membershipText(t: (key: string) => string, key: string, fallback: string): string {
+  const v = t(`membership.${key}`);
+  return v === `membership.${key}` ? fallback : v;
+}
+
 const SubscriptionPlans: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const { t } = useLanguage();
   const { user, subscription, checkSubscription, resendVerificationEmail } = useAuth();
   const [plans, setPlans] = useState<MembershipPlanRow[]>(FALLBACK_PLANS);
   const [loadingPlans, setLoadingPlans] = useState(true);
@@ -230,9 +237,15 @@ const SubscriptionPlans: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         <div className="p-6 border-b">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-2xl font-bold">会员套餐与权益</h2>
+              <h2 className="text-2xl font-bold">
+                {membershipText(t, 'title', '会员套餐与权益')}
+              </h2>
               <p className="text-sm text-muted-foreground mt-1">
-                解锁全站免广告、专属方块皮肤、会员徽章及更高好友上限
+                {membershipText(
+                  t,
+                  'subtitle',
+                  '解锁全站免广告、专属方块皮肤、会员徽章及更高好友上限',
+                )}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -244,7 +257,7 @@ const SubscriptionPlans: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                   disabled={refreshing}
                 >
                   <RefreshCw className={`w-4 h-4 mr-1.5 ${refreshing ? 'animate-spin' : ''}`} />
-                  刷新状态
+                  {membershipText(t, 'refresh', '刷新状态')}
                 </Button>
               )}
               <Button variant="ghost" size="sm" onClick={onClose}>
