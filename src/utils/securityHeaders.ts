@@ -1,30 +1,29 @@
-// Enhanced security utilities for iframe policies and CSP headers
+// Enhanced security utilities for iframe policies and client-side headers
 export const initializeSecurityPolicies = () => {
   // Handle iframe security warnings by setting proper attributes
   const iframes = document.querySelectorAll('iframe');
-  iframes.forEach(iframe => {
+  iframes.forEach((iframe) => {
     const sandbox = iframe.getAttribute('sandbox');
     if (sandbox && sandbox.includes('allow-scripts') && sandbox.includes('allow-same-origin')) {
-      console.warn('发现不安全的iframe配置，正在修复...');
+      console.warn('发现不安全的 iframe 配置，正在修复...');
       iframe.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-presentation');
     }
   });
 
-  // CSP is defined in index.html to avoid conflicts — do not duplicate here
-
-  // Enhanced Permissions Policy
+  // CSP is defined in index.html to avoid conflicts — do not duplicate here.
+  // Align Permissions-Policy with vercel.json (payment=(self) for Stripe Checkout/Portal).
   if (!document.querySelector('meta[http-equiv="Permissions-Policy"]')) {
     const permissionsMeta = document.createElement('meta');
     permissionsMeta.setAttribute('http-equiv', 'Permissions-Policy');
-    permissionsMeta.setAttribute('content', [
-      'vr=()',
-      'ambient-light-sensor=()',
-      'battery=()',
-      'camera=()',
-      'microphone=()',
-      'geolocation=()',
-      'payment=()'
-    ].join(', '));
+    permissionsMeta.setAttribute(
+      'content',
+      [
+        'camera=()',
+        'microphone=()',
+        'geolocation=()',
+        'payment=(self)',
+      ].join(', '),
+    );
     document.head.appendChild(permissionsMeta);
   }
 
@@ -33,7 +32,7 @@ export const initializeSecurityPolicies = () => {
     { name: 'X-Content-Type-Options', content: 'nosniff' },
     { name: 'X-Frame-Options', content: 'DENY' },
     { name: 'X-XSS-Protection', content: '1; mode=block' },
-    { name: 'Referrer-Policy', content: 'strict-origin-when-cross-origin' }
+    { name: 'Referrer-Policy', content: 'strict-origin-when-cross-origin' },
   ];
 
   securityHeaders.forEach(({ name, content }) => {
@@ -46,26 +45,23 @@ export const initializeSecurityPolicies = () => {
   });
 };
 
-// Enhanced security event logging
-export const logSecurityEvent = async (eventType: string, eventData: any, severity: 'info' | 'warn' | 'error' = 'info') => {
-  try {
-    const { supabase } = await import('@/integrations/supabase/client');
-    
-    await supabase.from('security_events').insert({
-      user_id: null,
-      event_type: eventType,
-      event_data: {
-        ...eventData,
-        timestamp: new Date().toISOString(),
-        user_agent: navigator.userAgent,
-        url: window.location.href
-      },
-      severity,
-      source: 'client',
-      ip_address: null
-    });
-  } catch (error) {
-    console.error('Failed to log security event:', error);
+// Client-side security diagnostics (server-side audit events are written via Edge Functions / service_role).
+export const logSecurityEvent = (
+  eventType: string,
+  eventData: Record<string, unknown>,
+  severity: 'info' | 'warn' | 'error' = 'info',
+) => {
+  const payload = {
+    eventType,
+    ...eventData,
+    timestamp: new Date().toISOString(),
+  };
+  if (severity === 'error') {
+    console.error('[security]', payload);
+  } else if (severity === 'warn') {
+    console.warn('[security]', payload);
+  } else if (import.meta.env.DEV) {
+    console.info('[security]', payload);
   }
 };
 
@@ -76,7 +72,7 @@ if (typeof window !== 'undefined') {
   } else {
     initializeSecurityPolicies();
   }
-  
+
   // Enhanced iframe monitoring
   const observer = new MutationObserver((mutations) => {
     mutations.forEach((mutation) => {
@@ -85,17 +81,28 @@ if (typeof window !== 'undefined') {
           const element = node as Element;
           if (element.tagName === 'IFRAME') {
             const sandbox = element.getAttribute('sandbox');
-            if (sandbox && sandbox.includes('allow-scripts') && sandbox.includes('allow-same-origin')) {
-              element.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-presentation');
-              logSecurityEvent('iframe_security_fix', { 
-                element: element.outerHTML.substring(0, 200) 
-              }, 'warn');
+            if (
+              sandbox &&
+              sandbox.includes('allow-scripts') &&
+              sandbox.includes('allow-same-origin')
+            ) {
+              element.setAttribute(
+                'sandbox',
+                'allow-scripts allow-forms allow-popups allow-presentation',
+              );
+              logSecurityEvent(
+                'iframe_security_fix',
+                { element: element.outerHTML.substring(0, 200) },
+                'warn',
+              );
             }
           }
         }
       });
     });
   });
-  
-  observer.observe(document.body, { childList: true, subtree: true });
+
+  if (document.body) {
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
 }

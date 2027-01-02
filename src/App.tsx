@@ -19,6 +19,7 @@ import Index from "./pages/Index";
 const NotFound = lazy(() => import("./pages/NotFound"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const ReplayPage = lazy(() => import("./pages/ReplayPage"));
+const AdminPage = lazy(() => import("./pages/AdminPage"));
 import AuthErrorBoundary from "@/components/AuthErrorBoundary";
 import { useSessionTimeout } from "@/hooks/useSessionTimeout";
 import "@/utils/securityHeaders";
@@ -51,6 +52,7 @@ function App() {
                           <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-muted-foreground">Loading...</div>}>
                             <Routes>
                               <Route path="/" element={<Index />} />
+                              <Route path="/admin" element={<AdminPage />} />
                               <Route path="/reset-password" element={<ResetPassword />} />
                               <Route path="/replay/:id" element={<ReplayPage />} />
                               <Route path="*" element={<NotFound />} />

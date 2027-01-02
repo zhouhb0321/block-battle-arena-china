@@ -47,3 +47,48 @@ export async function assertStripeCustomerOwnedByUser(
     throw new HttpError('Billing account mismatch', 403);
   }
 }
+
+export function generateOrderNo(prefix = 'ORD'): string {
+  const now = new Date();
+  const datePart = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}`;
+  const rand = crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
+  return `${prefix}-${datePart}-${rand}`;
+}
+
+export function computePeriodEnd(
+  start: Date,
+  billingInterval: string,
+  durationDays?: number | null,
+): string | null {
+  if (typeof durationDays === 'number' && Number.isFinite(durationDays) && durationDays > 0) {
+    return new Date(start.getTime() + durationDays * 86_400_000).toISOString();
+  }
+  if (billingInterval === 'lifetime') {
+    return null;
+  }
+  const days = billingInterval === 'year' ? 365 : 30;
+  return new Date(start.getTime() + days * 86_400_000).toISOString();
+}
+
+export function deriveFriendLimit(entitlements: unknown, tier: string | null | undefined): number {
+  if (entitlements && typeof entitlements === 'object' && 'friend_limit' in entitlements) {
+    const val = Number((entitlements as Record<string, unknown>).friend_limit);
+    if (Number.isFinite(val) && val > 0) return Math.round(val);
+  }
+  if (tier === 'vip') return 500;
+  if (tier === 'basic' || tier === 'premium') return 200;
+  return 50;
+}
+
+/** Neutralize CSV formula injection (=, +, -, @, tab, CR) and quote per RFC 4180. */
+export function escapeCsvCell(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  let str = String(value);
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}

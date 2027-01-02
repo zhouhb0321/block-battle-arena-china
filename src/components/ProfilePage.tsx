@@ -6,7 +6,10 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { ArrowLeft, Trophy, Gamepad2, Target, TrendingUp, Clock } from 'lucide-react';
+import { ArrowLeft, Trophy, Gamepad2, Target, TrendingUp, Clock, CreditCard } from 'lucide-react';
+import MemberBadge from '@/components/MemberBadge';
+import AdSpace from '@/components/AdSpace';
+import SubscriptionPlans from '@/components/SubscriptionPlans';
 
 interface ProfileStats {
   username: string;
@@ -34,11 +37,12 @@ interface RecentReplay {
 }
 
 const ProfilePage: React.FC<{ onBack: () => void; onOpenReplay?: (id: string) => void }> = ({ onBack, onOpenReplay }) => {
-  const { user } = useAuth();
+  const { user, subscription, entitlements } = useAuth();
   const { t } = useLanguage();
   const [profile, setProfile] = useState<ProfileStats | null>(null);
   const [replays, setReplays] = useState<RecentReplay[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showMembership, setShowMembership] = useState(false);
 
   useEffect(() => {
     if (!user || user.isGuest) {
@@ -118,8 +122,13 @@ const ProfilePage: React.FC<{ onBack: () => void; onOpenReplay?: (id: string) =>
     ? Math.round((profile.games_won / profile.games_played) * 100)
     : 0;
 
+  const membershipEndLabel = subscription.subscription_end
+    ? new Date(subscription.subscription_end).toLocaleString('zh-CN')
+    : null;
+
   return (
     <div className="max-w-5xl mx-auto p-4 space-y-6">
+      {showMembership && <SubscriptionPlans onClose={() => setShowMembership(false)} />}
       <div className="flex items-center gap-4">
         <Button variant="ghost" onClick={onBack}><ArrowLeft className="w-4 h-4 mr-2" />{t('common.back')}</Button>
         <h1 className="text-3xl font-bold">{t('nav.profile')}</h1>
@@ -133,10 +142,25 @@ const ProfilePage: React.FC<{ onBack: () => void; onOpenReplay?: (id: string) =>
           </Avatar>
           <div className="flex-1 space-y-2 text-center md:text-left">
             <h2 className="text-2xl font-bold">{profile?.username}</h2>
-            <div className="flex flex-wrap gap-2 justify-center md:justify-start">
+            <div className="flex flex-wrap gap-2 justify-center md:justify-start items-center">
               <Badge variant="secondary">{profile?.rank}</Badge>
-              {profile?.user_type && <Badge variant="outline">{profile.user_type}</Badge>}
+              <MemberBadge entitlements={entitlements} />
+              {profile?.user_type && !entitlements.isMember && (
+                <Badge variant="outline">{profile.user_type}</Badge>
+              )}
             </div>
+            {entitlements.isMember && membershipEndLabel && (
+              <p className="text-xs text-muted-foreground">
+                会员有效期至 {membershipEndLabel}
+                {subscription.cancel_at_period_end ? '（到期后不再续费）' : ''}
+              </p>
+            )}
+            {!entitlements.isMember && (
+              <Button variant="outline" size="sm" className="mt-1" onClick={() => setShowMembership(true)}>
+                <CreditCard className="w-4 h-4 mr-2" />
+                开通会员
+              </Button>
+            )}
           </div>
           <div className="text-center">
             <div className="text-3xl font-bold">{profile?.rating}</div>
@@ -179,6 +203,11 @@ const ProfilePage: React.FC<{ onBack: () => void; onOpenReplay?: (id: string) =>
           )}
         </CardContent>
       </Card>
+
+      <span className="sr-only">个人页赞助展示位</span>
+      <div id="profile-ad-slot" className="flex justify-center">
+        <AdSpace slotCode="profile_banner" className="w-full" />
+      </div>
     </div>
   );
 };

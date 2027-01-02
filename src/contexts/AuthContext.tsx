@@ -1,10 +1,20 @@
-
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { User, Session } from '@supabase/supabase-js';
+import { toast } from 'sonner';
 import { supabase, supabaseUrl } from '@/integrations/supabase/client';
 import { debugLog } from '@/utils/debugLogger';
 import { isNetworkError, getNetworkErrorMessage, withNetworkRetry } from '@/utils/networkUtils';
-import { authRecoveryManager } from '@/utils/authRecovery';
+import {
+  formatBanMessage,
+  hasRequiredPermission,
+  isAccountCurrentlyBanned,
+  type AdminPermission,
+} from '@/utils/commercialOps';
+import {
+  deriveMemberEntitlements,
+  type MemberEntitlements,
+  type PlanEntitlementsPayload,
+} from '@/utils/entitlements';
 
 // Derive the project id from the configured URL instead of hard-coding it.
 const supabaseProjectId = (() => {
@@ -15,19 +25,37 @@ const supabaseProjectId = (() => {
   }
 })();
 
-interface ExtendedUser extends User {
+export interface ExtendedUser extends User {
   isAdmin?: boolean;
   isGuest?: boolean;
   username?: string;
   roles?: string[];
+  permissions?: string[];
   user_type?: string;
+  account_status?: string;
+  banned_until?: string | null;
+  ban_reason?: string | null;
 }
 
-interface SubscriptionStatus {
+export interface SubscriptionStatus {
   subscribed: boolean;
+  status?: string;
+  plan_code?: string | null;
+  source?: string | null;
   subscription_tier: string | null;
   subscription_end: string | null;
+  cancel_at_period_end?: boolean;
 }
+
+const EMPTY_SUBSCRIPTION: SubscriptionStatus = {
+  subscribed: false,
+  status: 'inactive',
+  plan_code: null,
+  source: null,
+  subscription_tier: null,
+  subscription_end: null,
+  cancel_at_period_end: false,
+};
 
 interface AuthContextType {
   user: ExtendedUser | null;
@@ -35,7 +63,13 @@ interface AuthContextType {
   loading: boolean;
   isAuthenticated: boolean;
   subscription: SubscriptionStatus;
-  checkSubscription: () => Promise<void>;
+  entitlements: MemberEntitlements;
+  permissions: string[];
+  hasPermission: (permission: AdminPermission | string) => boolean;
+  banNotice: string | null;
+  clearBanNotice: () => void;
+  checkSubscription: (options?: { syncWithStripe?: boolean }) => Promise<void>;
+  resendVerificationEmail: (email?: string) => Promise<{ error: Error | null }>;
   login: (email: string, password: string) => Promise<{ error: any }>;
   register: (email: string, password: string, username?: string) => Promise<{ error: any }>;
   signUp: (email: string, password: string) => Promise<{ error: any }>;
@@ -59,312 +93,410 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<ExtendedUser | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
-  const [subscription, setSubscription] = useState<SubscriptionStatus>({
-    subscribed: false,
-    subscription_tier: null,
-    subscription_end: null,
-  });
+  const [subscription, setSubscription] = useState<SubscriptionStatus>(EMPTY_SUBSCRIPTION);
+  const [planEntitlements, setPlanEntitlements] = useState<PlanEntitlementsPayload | null>(null);
+  const [permissions, setPermissions] = useState<string[]>([]);
+  const [banNotice, setBanNotice] = useState<string | null>(null);
 
-  const checkSubscription = async () => {
+  const entitlements = useMemo<MemberEntitlements>(
+    () => deriveMemberEntitlements(subscription, planEntitlements),
+    [subscription, planEntitlements],
+  );
+
+  // Sync plan-specific entitlements JSON when user holds a plan_code.
+  useEffect(() => {
+    let active = true;
+    const planCode = subscription.plan_code;
+    if (!subscription.subscribed || !planCode) {
+      setPlanEntitlements(null);
+      return;
+    }
+    void supabase
+      .from('membership_plans')
+      .select('entitlements')
+      .eq('code', planCode)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!active) return;
+        if (data?.entitlements && typeof data.entitlements === 'object') {
+          setPlanEntitlements(data.entitlements as PlanEntitlementsPayload);
+        } else {
+          setPlanEntitlements(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [subscription.subscribed, subscription.plan_code]);
+
+  const clearBanNotice = useCallback(() => setBanNotice(null), []);
+
+  const hasPermission = useCallback(
+    (permission: AdminPermission | string) => {
+      if (!user || user.isGuest) return false;
+      return hasRequiredPermission(permissions, user.roles ?? [], permission);
+    },
+    [permissions, user],
+  );
+
+  // Load authoritative subscription status from DB (fast, zero Stripe polling),
+  // or optionally trigger Stripe reconciliation via Edge Function (e.g. after payment return or manual refresh).
+  const loadSubscriptionFromDb = useCallback(async (userId: string) => {
     try {
-      const { data, error } = await supabase.functions.invoke('check-subscription');
+      const { data, error } = await supabase.rpc('get_user_subscription_status', {
+        check_user_id: userId,
+      });
       if (error) throw error;
-      if (data) {
+      if (data && typeof data === 'object') {
+        const sub = data as Record<string, unknown>;
         setSubscription({
-          subscribed: data.subscribed || false,
-          subscription_tier: data.subscription_tier || null,
-          subscription_end: data.subscription_end || null,
+          subscribed: Boolean(sub.subscribed),
+          status: typeof sub.status === 'string' ? sub.status : 'inactive',
+          plan_code: typeof sub.plan_code === 'string' ? sub.plan_code : null,
+          source: typeof sub.source === 'string' ? sub.source : null,
+          subscription_tier:
+            typeof sub.subscription_tier === 'string' ? sub.subscription_tier : null,
+          subscription_end:
+            typeof sub.subscription_end === 'string' ? sub.subscription_end : null,
+          cancel_at_period_end: Boolean(sub.cancel_at_period_end),
         });
       }
     } catch (err) {
-      console.warn('[AUTH] check-subscription failed:', err);
+      console.warn('[AUTH] loadSubscriptionFromDb failed:', err);
     }
-  };
-
-  // Improved cache clearing logic
-  useEffect(() => {
-    const clearCorruptedCache = () => {
-      try {
-        // Clear any localStorage items that might contain wrong Supabase URLs
-        const storageTypes = [localStorage, sessionStorage];
-        storageTypes.forEach(storage => {
-          const keys = Object.keys(storage);
-          keys.forEach(key => {
-            // Keep sessions for the currently configured project; drop stale auth
-            // keys left over from old/incorrect Supabase projects.
-            if (key.includes('supabase') && !key.includes(supabaseProjectId)) {
-              storage.removeItem(key);
-              console.log(`[AUTH] 清除损坏的缓存项: ${key}`);
-            }
-          });
-        });
-      } catch (error) {
-        console.warn('[AUTH] 清除缓存时出错:', error);
-      }
-    };
-
-    clearCorruptedCache();
   }, []);
 
-  // Log security events
-  const logSecurityEvent = async (eventType: string, eventData: any) => {
-    try {
-      await supabase
-        .from('security_events')
-        .insert({
-          user_id: eventData.user_id || user?.id,
-          event_type: eventType,
-          event_data: eventData,
-          ip_address: null, // Client-side can't get real IP
-          user_agent: navigator.userAgent
-        });
-    } catch (error) {
-      console.warn('Failed to log security event:', error);
-    }
-  };
-
-  // 获取用户完整信息的函数 - 使用角色系统
-  const fetchUserProfile = async (authUser: User) => {
-    try {
-      debugLog.auth('开始获取用户档案', { userId: authUser.id, email: authUser.email });
-      
-      // Fetch user profile and roles in parallel
-      const [profileResult, rolesResult] = await Promise.all([
-        supabase
-          .from('user_profiles')
-          .select('username, user_type, email')
-          .eq('id', authUser.id)
-          .single(),
-        supabase
-          .from('user_roles')
-          .select('role')
-          .eq('user_id', authUser.id)
-      ]);
-
-      const profile = profileResult.data;
-      const roles = rolesResult.data?.map(r => r.role) || [];
-      const isAdmin = roles.includes('admin');
-      const isGuest = authUser.email?.includes('@guest.local') || authUser.email?.includes('@example.com') && authUser.email?.startsWith('guest_') || false;
-      let username = authUser.email?.split('@')[0] || 'User';
-      
-      if (profile) {
-        username = profile.username || username;
-        debugLog.auth('用户档案获取成功', { 
-          email: profile.email, 
-          userType: profile.user_type, 
-          isAdmin,
-          username,
-          roles
-        });
-      } else if (isGuest) {
-        // 为访客用户生成用户名
-        username = `Guest_${Date.now().toString().slice(-6)}`;
-        debugLog.auth('未找到用户档案，使用默认设置', { 
-          email: authUser.email, 
-          isAdmin,
-          isGuest,
-          username
-        });
+  const checkSubscription = useCallback(
+    async (options?: { syncWithStripe?: boolean }) => {
+      if (!user || user.isGuest) {
+        setSubscription(EMPTY_SUBSCRIPTION);
+        return;
       }
 
-      // Log security event for successful login
-      await logSecurityEvent('user_login', {
-        user_id: authUser.id,
-        email: authUser.email,
-        roles: roles,
-        timestamp: new Date().toISOString()
+      if (options?.syncWithStripe === false) {
+        await loadSubscriptionFromDb(user.id);
+        return;
+      }
+
+      try {
+        const { data, error } = await supabase.functions.invoke('check-subscription');
+        if (error) throw error;
+        if (data) {
+          setSubscription({
+            subscribed: Boolean(data.subscribed),
+            status: data.status || (data.subscribed ? 'active' : 'inactive'),
+            plan_code: data.plan_code ?? null,
+            source: data.source ?? null,
+            subscription_tier: data.subscription_tier || null,
+            subscription_end: data.subscription_end || null,
+            cancel_at_period_end: Boolean(data.cancel_at_period_end),
+          });
+        }
+      } catch (err) {
+        console.warn('[AUTH] check-subscription failed, falling back to DB:', err);
+        await loadSubscriptionFromDb(user.id);
+      }
+    },
+    [loadSubscriptionFromDb, user],
+  );
+
+  // Clear stale Supabase auth cache entries from other projects.
+  useEffect(() => {
+    try {
+      const storageTypes = [localStorage, sessionStorage];
+      storageTypes.forEach((storage) => {
+        const keys = Object.keys(storage);
+        keys.forEach((key) => {
+          if (key.includes('supabase') && supabaseProjectId && !key.includes(supabaseProjectId)) {
+            storage.removeItem(key);
+            console.log(`[AUTH] 清除损坏的缓存项: ${key}`);
+          }
+        });
       });
-      
-      const extendedUser: ExtendedUser = {
-        ...authUser,
-        isAdmin,
-        isGuest,
-        username,
-        roles,
-        user_type: profile?.user_type || 'regular'
-      };
-      
-      debugLog.auth('用户信息设置完成', { 
-        userId: authUser.id, 
-        email: authUser.email,
-        isAdmin,
-        isGuest,
-        username,
-        roles
-      });
-      
-      return extendedUser;
     } catch (error) {
-      debugLog.error('获取用户档案时发生错误', error);
-      
-      // Log failed profile fetch
-      await logSecurityEvent('profile_fetch_failed', {
-        user_id: authUser.id,
-        email: authUser.email,
-        error: error instanceof Error ? error.message : 'Unknown error',
-        timestamp: new Date().toISOString()
-      });
-      
-      // 错误回退：基本用户权限
-      const isGuest = authUser.email?.includes('@guest.local') || authUser.email?.includes('@example.com') && authUser.email?.startsWith('guest_') || false;
-      debugLog.auth('使用回退逻辑设置用户权限', { email: authUser.email, isGuest });
-      
-      return {
-        ...authUser,
-        isAdmin: false, // Default to no admin access on error
-        isGuest,
-        username: isGuest ? `Guest_${Date.now().toString().slice(-6)}` : authUser.email?.split('@')[0] || 'User',
-        roles: [],
-        user_type: 'regular'
-      } as ExtendedUser;
+      console.warn('[AUTH] 清除缓存时出错:', error);
     }
-  };
+  }, []);
+
+  const logSecurityEvent = useCallback((eventType: string, eventData: Record<string, unknown>) => {
+    // Client-side diagnostics only; authoritative security_events writes happen server-side via service_role.
+    debugLog.auth(`[security:${eventType}]`, eventData);
+  }, []);
+
+  const forceSignOutBannedUser = useCallback(async (message: string) => {
+    setBanNotice(message);
+    toast.error(message, { duration: 8000 });
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      // ignore signOut errors during forced logout
+    }
+    localStorage.removeItem('guest_user');
+    setUser(null);
+    setSession(null);
+    setSubscription(EMPTY_SUBSCRIPTION);
+    setPlanEntitlements(null);
+    setPermissions([]);
+  }, []);
+
+  const fetchUserProfile = useCallback(
+    async (authUser: User): Promise<{ extendedUser: ExtendedUser | null; perms: string[] }> => {
+      try {
+        debugLog.auth('开始获取用户档案', { userId: authUser.id, email: authUser.email });
+
+        const [profileResult, rolesResult, permsResult] = await Promise.all([
+          supabase
+            .from('user_profiles')
+            .select(
+              'username, user_type, email, account_status, banned_until, ban_reason, subscription_tier',
+            )
+            .eq('id', authUser.id)
+            .maybeSingle(),
+          supabase.from('user_roles').select('role').eq('user_id', authUser.id),
+          supabase.rpc('get_my_permissions'),
+        ]);
+
+        const profile = profileResult.data;
+        if (
+          profile &&
+          isAccountCurrentlyBanned(profile.account_status, profile.banned_until)
+        ) {
+          const message = formatBanMessage(
+            profile.account_status,
+            profile.ban_reason,
+            profile.banned_until,
+          );
+          await logSecurityEvent('banned_user_blocked', {
+            user_id: authUser.id,
+            email: authUser.email,
+            account_status: profile.account_status,
+            banned_until: profile.banned_until,
+          });
+          await forceSignOutBannedUser(message);
+          return { extendedUser: null, perms: [] };
+        }
+
+        const roles = rolesResult.data?.map((r) => r.role) || [];
+        const perms = Array.isArray(permsResult.data)
+          ? permsResult.data.filter((p): p is string => typeof p === 'string')
+          : [];
+        const isAdmin = roles.includes('admin');
+        const isGuest =
+          authUser.email?.includes('@guest.local') ||
+          (authUser.email?.includes('@example.com') && authUser.email?.startsWith('guest_')) ||
+          false;
+        let username = authUser.email?.split('@')[0] || 'User';
+
+        if (profile?.username) {
+          username = profile.username;
+        } else if (isGuest) {
+          username = `Guest_${Date.now().toString().slice(-6)}`;
+        }
+
+        // Best-effort last_seen_at heartbeat on login/session restore.
+        if (profile && !isGuest) {
+          void supabase
+            .from('user_profiles')
+            .update({ last_seen_at: new Date().toISOString() })
+            .eq('id', authUser.id);
+        }
+
+        await logSecurityEvent('user_login', {
+          user_id: authUser.id,
+          email: authUser.email,
+          roles,
+          timestamp: new Date().toISOString(),
+        });
+
+        const extendedUser: ExtendedUser = {
+          ...authUser,
+          isAdmin,
+          isGuest,
+          username,
+          roles,
+          permissions: perms,
+          user_type: profile?.user_type || 'regular',
+          account_status: profile?.account_status || 'active',
+          banned_until: profile?.banned_until ?? null,
+          ban_reason: profile?.ban_reason ?? null,
+        };
+
+        return { extendedUser, perms };
+      } catch (error) {
+        debugLog.error('获取用户档案时发生错误', error);
+        const isGuest =
+          authUser.email?.includes('@guest.local') ||
+          (authUser.email?.includes('@example.com') && authUser.email?.startsWith('guest_')) ||
+          false;
+
+        return {
+          extendedUser: {
+            ...authUser,
+            isAdmin: false,
+            isGuest,
+            username: isGuest
+              ? `Guest_${Date.now().toString().slice(-6)}`
+              : authUser.email?.split('@')[0] || 'User',
+            roles: [],
+            permissions: [],
+            user_type: 'regular',
+            account_status: 'active',
+          } as ExtendedUser,
+          perms: [],
+        };
+      }
+    },
+    [forceSignOutBannedUser],
+  );
 
   useEffect(() => {
     debugLog.auth('初始化认证状态...');
-    
-    // 设置认证状态监听器 - 简化回调函数避免异步操作阻塞
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (event, session) => {
-        debugLog.auth('认证状态变化', { event, hasSession: !!session });
-        
-        // 只进行同步的状态更新
-        setSession(session);
-        
-        if (session?.user) {
-          // 延迟执行异步操作，避免阻塞回调
-          setTimeout(() => {
-            fetchUserProfile(session.user)
-              .then(extendedUser => {
-                setUser(extendedUser);
-                debugLog.auth('用户状态更新完成', { 
-                  isAdmin: extendedUser.isAdmin,
-                  email: extendedUser.email 
-                });
-                // 触发设置重新加载的事件
-                window.dispatchEvent(new CustomEvent('userSettingsReload', { 
-                  detail: { userId: extendedUser.id, isGuest: extendedUser.isGuest } 
-                }));
-              })
-              .catch(profileError => {
-                debugLog.error('设置用户信息失败', profileError);
-                
-                // 即使profile获取失败，也设置基础用户信息
-                const fallbackUser = {
-                  ...session.user,
-                  isAdmin: false,
-                  isGuest: session.user.email?.includes('@guest.local') || session.user.email?.includes('@local.guest') || false,
-                  username: session.user.email?.split('@')[0] || 'User',
-                  roles: [],
-                  user_type: 'regular'
-                };
-                setUser(fallbackUser);
-              });
-          }, 0);
-        } else {
-          setUser(null);
-          debugLog.auth('用户已注销');
-        }
-        
-        // 总是在状态更新后结束loading
-        setTimeout(() => setLoading(false), 100);
-      }
-    );
 
-    // 检查现有会话
-    supabase.auth.getSession().then(({ data: { session }, error }) => {
-      if (error) {
-        debugLog.error('获取会话失败', error);
-        setLoading(false);
-      } else if (session) {
-        debugLog.auth('发现现有会话', { userId: session.user.id });
-        // 延迟处理初始会话，避免阻塞初始化
-        setTimeout(() => {
-            fetchUserProfile(session.user)
-              .then(extendedUser => {
-                setUser(extendedUser);
-                setSession(session);
-                debugLog.auth('初始会话处理完成', { 
-                  isAdmin: extendedUser.isAdmin,
-                  email: extendedUser.email 
-                });
-                // 触发设置重新加载的事件
-                window.dispatchEvent(new CustomEvent('userSettingsReload', { 
-                  detail: { userId: extendedUser.id, isGuest: extendedUser.isGuest } 
-                }));
-              })
-            .catch(error => {
-              debugLog.error('初始化用户信息失败', error);
-              // 设置基础用户信息作为回退
-              setUser({
-                ...session.user,
-                isAdmin: false,
-                isGuest: session.user.email?.includes('@local.guest') || false,
-                username: session.user.email?.split('@')[0] || 'User',
-                roles: [],
-                user_type: 'regular'
-              });
-            });
-        }, 0);
-        setLoading(false);
-      } else {
-        // 无 Supabase 会话时，尝试恢复本地访客（保留游玩进度）
-        const stored = localStorage.getItem('guest_user');
-        if (stored) {
-          try {
-            const guestUser = JSON.parse(stored) as ExtendedUser;
-            if (guestUser?.id && guestUser?.isGuest) {
-              const guestSession = {
-                access_token: `local_guest_token_${guestUser.id}`,
-                refresh_token: `local_guest_refresh_${guestUser.id}`,
-                expires_in: 3600,
-                token_type: 'bearer',
-                user: guestUser
-              };
-              setUser(guestUser);
-              setSession(guestSession as any);
-              debugLog.auth('已恢复本地访客会话', { username: guestUser.username });
+    const hydrateSessionUser = (activeSession: Session) => {
+      setTimeout(() => {
+        fetchUserProfile(activeSession.user)
+          .then(({ extendedUser, perms }) => {
+            if (!extendedUser) {
+              return;
             }
-          } catch (e) {
-            debugLog.error('恢复访客会话失败', e);
-            localStorage.removeItem('guest_user');
-          }
-        } else {
-          debugLog.auth('无有效会话，等待用户手动登录');
-        }
-        setLoading(false);
+            setUser(extendedUser);
+            setPermissions(perms);
+            if (!extendedUser.isGuest) {
+              void loadSubscriptionFromDb(extendedUser.id);
+            } else {
+              setSubscription(EMPTY_SUBSCRIPTION);
+            }
+            window.dispatchEvent(
+              new CustomEvent('userSettingsReload', {
+                detail: { userId: extendedUser.id, isGuest: extendedUser.isGuest },
+              }),
+            );
+          })
+          .catch((profileError) => {
+            debugLog.error('设置用户信息失败', profileError);
+            const fallbackUser: ExtendedUser = {
+              ...activeSession.user,
+              isAdmin: false,
+              isGuest:
+                activeSession.user.email?.includes('@guest.local') ||
+                activeSession.user.email?.includes('@local.guest') ||
+                false,
+              username: activeSession.user.email?.split('@')[0] || 'User',
+              roles: [],
+              permissions: [],
+              user_type: 'regular',
+              account_status: 'active',
+            };
+            setUser(fallbackUser);
+            setPermissions([]);
+          });
+      }, 0);
+    };
+
+    const {
+      data: { subscription: authSubscription },
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      debugLog.auth('认证状态变化', { event, hasSession: !!nextSession });
+      setSession(nextSession);
+
+      if (nextSession?.user) {
+        hydrateSessionUser(nextSession);
+      } else {
+        setUser(null);
+        setPermissions([]);
+        setSubscription(EMPTY_SUBSCRIPTION);
+        debugLog.auth('用户已注销');
       }
-    }).catch((error) => {
-      debugLog.error('获取会话失败', error);
-      setLoading(false);
+
+      setTimeout(() => setLoading(false), 100);
     });
 
-    return () => subscription.unsubscribe();
-  }, []);
+    supabase.auth
+      .getSession()
+      .then(({ data: { session: initialSession }, error }) => {
+        if (error) {
+          debugLog.error('获取会话失败', error);
+          setLoading(false);
+        } else if (initialSession) {
+          debugLog.auth('发现现有会话', { userId: initialSession.user.id });
+          setSession(initialSession);
+          hydrateSessionUser(initialSession);
+          setLoading(false);
+        } else {
+          const stored = localStorage.getItem('guest_user');
+          if (stored) {
+            try {
+              const guestUser = JSON.parse(stored) as ExtendedUser;
+              if (guestUser?.id && guestUser?.isGuest) {
+                const guestSession = {
+                  access_token: `local_guest_token_${guestUser.id}`,
+                  refresh_token: `local_guest_refresh_${guestUser.id}`,
+                  expires_in: 3600,
+                  token_type: 'bearer',
+                  user: guestUser,
+                };
+                setUser(guestUser);
+                setSession(guestSession as unknown as Session);
+                setPermissions([]);
+                setSubscription(EMPTY_SUBSCRIPTION);
+              }
+            } catch (e) {
+              debugLog.error('恢复访客会话失败', e);
+              localStorage.removeItem('guest_user');
+            }
+          }
+          setLoading(false);
+        }
+      })
+      .catch((error) => {
+        debugLog.error('获取会话失败', error);
+        setLoading(false);
+      });
+
+    return () => authSubscription.unsubscribe();
+  }, [fetchUserProfile, loadSubscriptionFromDb]);
 
   const login = async (email: string, password: string) => {
     try {
-      // Clear any existing session and guest data before real login
+      setBanNotice(null);
       localStorage.removeItem('guest_user');
       await supabase.auth.signOut();
-      
-      const { data, error } = await withNetworkRetry(() => 
-        supabase.auth.signInWithPassword({
-          email,
-          password,
-        })
+
+      const { data, error } = await withNetworkRetry(() =>
+        supabase.auth.signInWithPassword({ email, password }),
       );
-      
+
       if (error) {
         debugLog.auth('登录失败', error);
         await logSecurityEvent('login_failed', {
           email,
           error: error.message,
-          timestamp: new Date().toISOString()
+          timestamp: new Date().toISOString(),
         });
         return { error };
       }
-      
+
+      if (data.user) {
+        const { data: profile } = await supabase
+          .from('user_profiles')
+          .select('account_status, banned_until, ban_reason')
+          .eq('id', data.user.id)
+          .maybeSingle();
+
+        if (
+          profile &&
+          isAccountCurrentlyBanned(profile.account_status, profile.banned_until)
+        ) {
+          const message = formatBanMessage(
+            profile.account_status,
+            profile.ban_reason,
+            profile.banned_until,
+          );
+          await forceSignOutBannedUser(message);
+          return { error: new Error(message) };
+        }
+      }
+
       debugLog.auth('登录成功', { user: data.user?.email });
       return { error: null };
     } catch (error) {
@@ -373,7 +505,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await logSecurityEvent('login_error', {
         email,
         error: errorMessage,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       });
       return { error };
     }
@@ -381,41 +513,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const register = async (email: string, password: string, username?: string) => {
     try {
-      const { data, error } = await withNetworkRetry(() => 
+      const { data, error } = await withNetworkRetry(() =>
         supabase.auth.signUp({
           email,
           password,
           options: {
             data: {
               username: username || email.split('@')[0],
-            }
-          }
-        })
+            },
+          },
+        }),
       );
-      
+
       if (error) {
         debugLog.auth('注册失败', error);
         return { error };
       }
-      
-      debugLog.auth('注册成功', { user: data.user?.email });
-      
-      // Create user profile
+
       if (data.user) {
-        const { error: profileError } = await supabase
-          .from('user_profiles')
-          .insert({
-            id: data.user.id,
-            email: data.user.email,
-            username: username || data.user.email?.split('@')[0] || 'User',
-            user_type: 'regular'
-          });
-        
+        const { error: profileError } = await supabase.from('user_profiles').insert({
+          id: data.user.id,
+          email: data.user.email,
+          username: username || data.user.email?.split('@')[0] || 'User',
+          user_type: 'regular',
+        });
+
         if (profileError) {
           debugLog.error('创建用户档案失败', profileError);
         }
       }
-      
+
       return { error: null };
     } catch (error) {
       debugLog.error('注册过程中发生错误', error);
@@ -424,38 +551,54 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const signUp = async (email: string, password: string) => {
-    return register(email, password);
+  const resendVerificationEmail = async (email?: string): Promise<{ error: Error | null }> => {
+    const targetEmail = (email || user?.email || '').trim();
+    if (!targetEmail) {
+      return { error: new Error('未找到可用于验证的邮箱地址') };
+    }
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: targetEmail,
+        options: {
+          emailRedirectTo: `${window.location.origin}/`,
+        },
+      });
+      if (error) return { error };
+      return { error: null };
+    } catch (err) {
+      return { error: err instanceof Error ? err : new Error('发送验证邮件失败') };
+    }
   };
 
-  const signIn = async (email: string, password: string) => {
-    return login(email, password);
-  };
+  const signUp = async (email: string, password: string) => register(email, password);
+  const signIn = async (email: string, password: string) => login(email, password);
 
-  const signOut = async (skipGameCheck: boolean = false) => {
+  const signOut = async (skipGameCheck = false) => {
     try {
       debugLog.auth('用户注销', { skipGameCheck });
-      
-      // 实际执行注销
+
       await supabase.auth.signOut();
       localStorage.removeItem('guest_user');
-      
-      // Force clear all auth related storage
+
       const storageTypes = [localStorage, sessionStorage];
-      storageTypes.forEach(storage => {
+      storageTypes.forEach((storage) => {
         const keys = Object.keys(storage);
-        keys.forEach(key => {
+        keys.forEach((key) => {
           if (key.includes('supabase')) {
             storage.removeItem(key);
           }
         });
       });
-      
+
       setUser(null);
       setSession(null);
-      
+      setSubscription(EMPTY_SUBSCRIPTION);
+      setPlanEntitlements(null);
+      setPermissions([]);
+
       await logSecurityEvent('user_logout', {
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       });
     } catch (error) {
       debugLog.error('注销过程中发生错误', error);
@@ -464,7 +607,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const loginAsGuest = async () => {
     try {
-      // 复用本地访客（保留进度），否则生成新的 Guest-XXXXX
       let guestUser: ExtendedUser | null = null;
       const stored = localStorage.getItem('guest_user');
       if (stored) {
@@ -473,7 +615,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (parsed?.id && parsed?.username) {
             guestUser = parsed as ExtendedUser;
           }
-        } catch { /* ignore */ }
+        } catch {
+          // ignore
+        }
       }
 
       if (!guestUser) {
@@ -494,7 +638,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           isGuest: true,
           username: guestUsername,
           roles: [],
-          user_type: 'guest'
+          permissions: [],
+          user_type: 'guest',
         } as ExtendedUser;
         localStorage.setItem('guest_user', JSON.stringify(guestUser));
       }
@@ -504,13 +649,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         refresh_token: `local_guest_refresh_${guestUser.id}`,
         expires_in: 3600,
         token_type: 'bearer',
-        user: guestUser
+        user: guestUser,
       };
 
       setUser(guestUser);
-      setSession(guestSession as any);
-
-      debugLog.auth('本地访客登录成功', { userId: guestUser.id, username: guestUser.username });
+      setSession(guestSession as unknown as Session);
+      setPermissions([]);
+      setSubscription(EMPTY_SUBSCRIPTION);
+      setPlanEntitlements(null);
     } catch (error) {
       debugLog.error('访客登录过程中发生错误', error);
       throw error;
@@ -519,48 +665,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const resetPassword = async (email: string) => {
     const redirectUrl = `${window.location.origin}/reset-password`;
-    
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: redirectUrl,
     });
-    
-    if (error) {
-      debugLog.error('密码重置失败', error);
-    } else {
-      debugLog.auth('密码重置邮件已发送', { email });
-    }
-    
     return { error };
   };
 
-  // Check subscription on login and periodically
-  useEffect(() => {
-    if (user && !user.isGuest) {
-      checkSubscription();
-      const interval = setInterval(checkSubscription, 60000);
-      return () => clearInterval(interval);
-    }
-  }, [user?.id]);
-
-  const value = {
+  const value: AuthContextType = {
     user,
     session,
     loading,
     isAuthenticated: !!user,
     subscription,
+    entitlements,
+    permissions,
+    hasPermission,
+    banNotice,
+    clearBanNotice,
     checkSubscription,
+    resendVerificationEmail,
     login,
     register,
     signUp,
     signIn,
     signOut,
     loginAsGuest,
-    resetPassword
+    resetPassword,
   };
 
-  return (
-    <AuthContext.Provider value={value}>
-      {children}
-    </AuthContext.Provider>
-  );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

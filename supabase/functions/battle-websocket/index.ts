@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { Glicko2Calculator, type Glicko2Rating } from '../_shared/glicko2.ts';
+import { assertUserNotBanned, HttpError } from '../_shared/security.ts';
 
 const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
 const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -1092,6 +1093,14 @@ serve(async (req) => {
         );
         if (userError || !userData?.user) {
           socket.close(4001, 'Invalid access token');
+          return;
+        }
+        try {
+          await assertUserNotBanned(battleManager.supabase, userData.user.id);
+        } catch (banErr) {
+          const msg = banErr instanceof HttpError ? banErr.message : 'Account is banned';
+          battleManager.send(socket, { type: 'error', code: 'account_banned', message: msg });
+          socket.close(4003, msg.slice(0, 120));
           return;
         }
         authedUser = userData.user;
